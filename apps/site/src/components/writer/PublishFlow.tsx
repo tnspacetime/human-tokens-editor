@@ -11,7 +11,9 @@ import { type Draft, fixable, type PublishedPost } from "./draft";
 // which takes your sign-in cookie from the site's own pages. Sign in if
 // you haven't; on your first post, choose how you'll appear; see how it
 // starts in the feed; promise you wrote it yourself; publish. Within 15
-// minutes, publishing again fixes it.
+// minutes, publishing again fixes it. As in Fold MD, the draft can instead
+// go up as a P.S. under one of your posts, and a new post can respond to
+// any post: you paste the post's link (Copy link gives you yours).
 
 type Preview = {
 	title: string | null;
@@ -33,16 +35,18 @@ class ApiError extends Error {
 	}
 }
 
-async function api<T>(path: string, method: "POST" | "PUT", body: unknown): Promise<T> {
+async function api<T>(path: string, method: "GET" | "POST" | "PUT", body?: unknown, signal?: AbortSignal): Promise<T> {
 	let response: Response;
 	try {
 		response = await fetch(`/api/fold/${path}`, {
 			method,
-			headers: { "content-type": "application/json" },
-			body: JSON.stringify(body),
+			headers: body === undefined ? undefined : { "content-type": "application/json" },
+			body: body === undefined ? undefined : JSON.stringify(body),
 			credentials: "same-origin",
+			signal,
 		});
-	} catch {
+	} catch (failure) {
+		if (signal?.aborted) throw failure;
 		throw new ApiError(0, "Couldn't reach the site. Check your connection and try again.");
 	}
 	const data = (await response.json().catch(() => ({}))) as { error?: string };
@@ -64,6 +68,97 @@ const day = (iso: string) => new Date(iso).toLocaleDateString([], { day: "numeri
 const LOCKED =
 	"Its text is locked now: it's been up for more than 15 minutes, or someone else has reacted or commented. To publish this version, start it as a new post.";
 
+/** What the draft goes up as: a post (new, or a fix), or a P.S. under one of your posts. */
+type Kind = "post" | "ps";
+
+/** A post whose link was pasted: what it is, and whether it's yours (GET /api/fold/pieces/<id>). */
+type Piece = { id: string; title: string; url: string; author: { name: string; handle: string }; yours: boolean };
+
+/** A P.S. is short: anything longer belongs in a follow-up (server/publish.server.ts, PS_MAX_WORDS). */
+const PS_MAX_WORDS = 150;
+const wordsIn = (text: string) => text.split(/\s+/).filter(Boolean).length;
+
+/** The post id in a pasted link: …/p/<id>/<slug> (as Fold MD reads it). */
+const postIdIn = (link: string) => link.trim().match(/\/p\/([0-9A-Za-z]{6,16})(?:[/?#]|$)/)?.[1] ?? null;
+
+/** Look a pasted link up on the site, a moment after typing stops: the post, or what's wrong. */
+function usePiece(link: string): { piece: Piece | null; problem: string | null } {
+	const [found, setFound] = useState<{ link: string; piece: Piece | null; problem: string | null } | null>(null);
+	useEffect(() => {
+		const id = postIdIn(link);
+		if (!link.trim() || !id) return;
+		const controller = new AbortController();
+		const timer = setTimeout(() => {
+			api<Piece>(`pieces/${id}`, "GET", undefined, controller.signal)
+				.then((piece) => setFound({ link, piece, problem: null }))
+				.catch((failure) => {
+					if (!controller.signal.aborted) setFound({ link, piece: null, problem: (failure as Error).message });
+				});
+		}, 300);
+		return () => {
+			clearTimeout(timer);
+			controller.abort();
+		};
+	}, [link]);
+	if (!link.trim()) return { piece: null, problem: null };
+	if (!postIdIn(link)) return { piece: null, problem: `Paste the link of a post, like ${location.host}/p/…` };
+	return found?.link === link ? found : { piece: null, problem: null };
+}
+
+/** A post's link, to paste into a P.S. or a response: "Copied" for a moment. */
+function CopyLink({ url, className = "publish-secondary" }: { url: string; className?: string }) {
+	const [copied, setCopied] = useState(false);
+	useEffect(() => {
+		if (!copied) return;
+		const timer = setTimeout(() => setCopied(false), 1500);
+		return () => clearTimeout(timer);
+	}, [copied]);
+	return (
+		<button
+			type="button"
+			className={className}
+			onClick={() => navigator.clipboard.writeText(url).then(() => setCopied(true), () => {})}
+		>
+			{copied ? "Copied" : "Copy link"}
+		</button>
+	);
+}
+
+/** Where a pasted link is typed, and what was found (or what's wrong). */
+function LinkField({
+	label,
+	link,
+	onLink,
+	found,
+	problem,
+	disabled,
+}: {
+	label: string;
+	link: string;
+	onLink: (link: string) => void;
+	found: string | null;
+	problem: string | null;
+	disabled: boolean;
+}) {
+	return (
+		<label className="publish-link">
+			<span>{label}</span>
+			<input
+				value={link}
+				onChange={(e) => onLink(e.target.value)}
+				placeholder="Paste its link"
+				inputMode="url"
+				autoCapitalize="none"
+				autoCorrect="off"
+				spellCheck={false}
+				disabled={disabled}
+			/>
+			{found && <small className="publish-found">{found}</small>}
+			{problem && <small className="publish-error">{problem}</small>}
+		</label>
+	);
+}
+
 export function PublishFlow({
 	open,
 	onClose,
@@ -80,6 +175,14 @@ export function PublishFlow({
 	onStartNew: () => void;
 }) {
 	const published = draft.published;
+	// A post or a P.S., and a P.S. just added: where it went (both start over each time the sheet opens).
+	const [kind, setKind] = useState<Kind>("post");
+	const [postscriptUnder, setPostscriptUnder] = useState<Piece | null>(null);
+	useEffect(() => {
+		if (!open) return;
+		setKind("post");
+		setPostscriptUnder(null);
+	}, [open]);
 	const changed = published ? draft.text !== published.markdown : true;
 	const fixing = Boolean(published && changed && fixable(published));
 	// Already up as it is: say so, rather than offering to publish it again.
@@ -87,7 +190,10 @@ export function PublishFlow({
 
 	let title = "Publish";
 	let body: React.ReactNode;
-	if (showingPublished && published) {
+	if (postscriptUnder) {
+		title = "Your P.S. is up";
+		body = <PostscriptAddedStep under={postscriptUnder} onStartNew={onStartNew} onClose={onClose} />;
+	} else if (showingPublished && published) {
 		title = "Published";
 		body = <PublishedStep post={published} onStartNew={onStartNew} onClose={onClose} />;
 	} else if (!you) {
@@ -103,14 +209,17 @@ export function PublishFlow({
 		title = "How you'll appear";
 		body = <AuthorStep accountName={you.user.name} />;
 	} else {
-		title = fixing ? "Fix" : "Publish";
+		title = fixing ? "Fix" : kind === "ps" ? "Add a P.S." : "Publish";
 		body = (
 			<PublishStep
 				key={open ? "open" : "closed"}
 				draft={draft}
+				kind={kind}
+				onKind={setKind}
 				fixing={fixing}
 				author={you.user.author}
 				onPublished={onPublished}
+				onPostscript={setPostscriptUnder}
 			/>
 		);
 	}
@@ -175,24 +284,39 @@ function AuthorStep({ accountName }: { accountName: string }) {
 	);
 }
 
-/** How it starts in the feed, the checks, the promise, and Publish (or Fix). */
+/**
+ * Publish (or Fix): how it starts in the feed, the checks, the promise.
+ * Or, chosen at the top, a P.S.: the draft as a short note under one of
+ * your posts. A new post can respond to another; a fix can't change that.
+ */
 function PublishStep({
 	draft,
+	kind,
+	onKind,
 	fixing,
 	author,
 	onPublished,
+	onPostscript,
 }: {
 	draft: Draft;
+	kind: Kind;
+	onKind: (kind: Kind) => void;
 	fixing: boolean;
 	author: { name: string; handle: string };
 	onPublished: (post: PublishedPost, sourceId: string) => void;
+	onPostscript: (under: Piece) => void;
 }) {
+	const postscript = kind === "ps" && !fixing;
 	const [preview, setPreview] = useState<Preview | null>(null);
 	const [pledged, setPledged] = useState(false);
 	const [anyway, setAnyway] = useState(false);
+	const [respondsToLink, setRespondsToLink] = useState("");
+	const [postscriptLink, setPostscriptLink] = useState("");
 	const [busy, setBusy] = useState(false);
 	const [error, setError] = useState<string | null>(null);
 	const pictures = imageSources(draft.text).length;
+	const respondsTo = usePiece(fixing ? "" : respondsToLink);
+	const under = usePiece(postscriptLink);
 
 	useEffect(() => {
 		let current = true;
@@ -204,10 +328,30 @@ function PublishStep({
 		};
 	}, [draft.text]);
 
+	// A post: the checks.
 	const duplicate = !fixing ? preview?.duplicate : null;
 	const blocked = !fixing && Boolean(preview?.limitReached);
+	// A pasted link has to be found first (or cleared).
+	const respondsToReady = fixing || !respondsToLink.trim() || respondsTo.piece !== null;
 	const canPublish =
-		Boolean(preview?.title) && pictures === 0 && pledged && !blocked && (!duplicate || anyway) && !busy;
+		Boolean(preview?.title) && pictures === 0 && pledged && !blocked && (!duplicate || anyway) && respondsToReady && !busy;
+
+	// A P.S.: under one of yours, short, words only.
+	const words = wordsIn(draft.text);
+	const postscriptIssue =
+		words === 0
+			? "Write the P.S. first."
+			: words > PS_MAX_WORDS
+				? `${words} of ${PS_MAX_WORDS} words. For more, publish a new post that responds to it.`
+				: pictures > 0
+					? "A P.S. is words only. For pictures, publish a new post that responds to it."
+					: null;
+	const underYours = under.piece?.yours ? under.piece : null;
+	const underProblem =
+		under.piece && !under.piece.yours
+			? `That's ${under.piece.author.name}'s post. A P.S. goes under one of yours; to answer theirs, publish a new post that responds to it.`
+			: under.problem;
+	const canAdd = Boolean(underYours) && !postscriptIssue && pledged && !busy;
 
 	async function publish() {
 		setBusy(true);
@@ -215,7 +359,12 @@ function PublishStep({
 		// Locked, or never published: a new post, under a new id when the old one is taken.
 		const sourceId = draft.published && !fixing ? `web-${crypto.randomUUID().replace(/-/g, "")}` : draft.sourceId;
 		try {
-			const post = await api<Published>("posts", "PUT", { sourceId, markdown: draft.text, pledge: true });
+			const post = await api<Published>("posts", "PUT", {
+				sourceId,
+				markdown: draft.text,
+				...(respondsTo.piece && !fixing ? { respondsTo: respondsTo.piece.id } : {}),
+				pledge: true,
+			});
 			onPublished({ id: post.id, url: post.url, title: post.title, fixableUntil: post.fixableUntil, markdown: draft.text }, sourceId);
 		} catch (failure) {
 			setError(failure instanceof ApiError && failure.status === 423 ? LOCKED : (failure as Error).message);
@@ -223,56 +372,118 @@ function PublishStep({
 		}
 	}
 
+	async function addPostscript() {
+		if (!underYours) return;
+		setBusy(true);
+		setError(null);
+		try {
+			await api(`posts/${underYours.id}/ps`, "POST", { body: draft.text, pledge: true });
+			onPostscript(underYours);
+		} catch (failure) {
+			setError((failure as Error).message);
+			setBusy(false);
+		}
+	}
+
 	const until = draft.published?.fixableUntil ? ` until ${time(draft.published.fixableUntil)}` : "";
+	// Published once and locked since: this publishes as a new post.
+	const lockedPost = draft.published && !fixing ? draft.published : null;
 	return (
 		<div className="publish-form">
-			<p className="publish-message">
-				{fixing
-					? `Nobody else has reacted or commented yet, so you can still fix it${until}. After that its text is locked.`
-					: "This is how it starts in the feed. For 15 minutes after you publish, until someone else reacts or comments, you can still fix it. Then its text is locked, so it stays as readers saw it. Its link works at once; it joins the feed and your page when the 15 minutes are up."}
-			</p>
-
-			<div className="publish-card">
-				{preview ? (
-					<>
-						<p className="publish-card-byline">
-							{author.name} · {preview.minutes} min read
-						</p>
-						<p className={preview.title ? "publish-card-title" : "publish-card-title is-missing"}>
-							{preview.title ?? "Untitled"}
-						</p>
-						{preview.opening.slice(0, 2).map((paragraph, i) => (
-							<p key={i} className="publish-card-opening">
-								{paragraph}
-							</p>
-						))}
-					</>
-				) : (
-					<p className="publish-quiet">{error ? " " : "Reading it as the feed will…"}</p>
-				)}
-			</div>
-
-			{preview && !preview.title && <p className="publish-warning">Give it a title first: a first line like “# My title”.</p>}
-			{pictures > 0 && (
-				<p className="publish-warning">
-					{pictures === 1 ? "It has a picture" : `It has ${pictures} pictures`}: pictures can't go up from the browser
-					yet. Take {pictures === 1 ? "it" : "them"} out, or publish it from <Link to="/write">Fold MD</Link>.
-				</p>
-			)}
-			{blocked && <p className="publish-warning">{preview?.limitReached}</p>}
-			{duplicate && (
-				<div className="publish-duplicate">
-					<p>
-						You published “{duplicate.title}” on {day(duplicate.publishedAt)}.{" "}
-						<a href={duplicate.url} target="_blank" rel="noreferrer">
-							View it
-						</a>
-					</p>
-					<label className="publish-check">
-						<input type="checkbox" checked={anyway} onChange={(e) => setAnyway(e.target.checked)} disabled={busy} />
-						<span>Publish this as a new post anyway</span>
-					</label>
+			{!fixing && (
+				<div className="publish-kinds" role="radiogroup" aria-label="Publish as">
+					{(["post", "ps"] as const).map((k) => (
+						<button key={k} type="button" role="radio" aria-checked={kind === k} onClick={() => onKind(k)} disabled={busy}>
+							{k === "post" ? "Post" : "P.S."}
+						</button>
+					))}
 				</div>
+			)}
+
+			{postscript ? (
+				<>
+					<p className="publish-message">
+						This draft, as a short note at the end of one of your posts, dated today. It can't be changed or removed
+						afterwards.
+					</p>
+					<LinkField
+						label="Under which of your posts?"
+						link={postscriptLink}
+						onLink={setPostscriptLink}
+						found={underYours ? `At the end of your “${underYours.title}”.` : null}
+						problem={underProblem}
+						disabled={busy}
+					/>
+					{postscriptIssue ? (
+						<p className="publish-warning">{postscriptIssue}</p>
+					) : (
+						<p className="publish-count">
+							{words} of {PS_MAX_WORDS} words
+						</p>
+					)}
+				</>
+			) : (
+				<>
+					{lockedPost && (
+						<div className="publish-duplicate">
+							<p>
+								“{lockedPost.title}” is locked now, so this publishes as a new post. To say more about it instead, add a
+								P.S. under it, or answer it with a new post: copy its link to paste here.
+							</p>
+							<div className="publish-buttons">
+								<CopyLink url={lockedPost.url} />
+							</div>
+						</div>
+					)}
+					<p className="publish-message">
+						{fixing
+							? `Nobody else has reacted or commented yet, so you can still fix it${until}. After that its text is locked.`
+							: "This is how it starts in the feed. For 15 minutes after you publish, until someone else reacts or comments, you can still fix it. Then its text is locked, so it stays as readers saw it. Its link works at once; it joins the feed and your page when the 15 minutes are up."}
+					</p>
+
+					<div className="publish-card">
+						{preview ? (
+							<>
+								<p className="publish-card-byline">
+									{author.name} · {preview.minutes} min read
+								</p>
+								<p className={preview.title ? "publish-card-title" : "publish-card-title is-missing"}>
+									{preview.title ?? "Untitled"}
+								</p>
+								{preview.opening.slice(0, 2).map((paragraph, i) => (
+									<p key={i} className="publish-card-opening">
+										{paragraph}
+									</p>
+								))}
+							</>
+						) : (
+							<p className="publish-quiet">{error ? " " : "Reading it as the feed will…"}</p>
+						)}
+					</div>
+
+					{preview && !preview.title && <p className="publish-warning">Give it a title first: a first line like “# My title”.</p>}
+					{pictures > 0 && (
+						<p className="publish-warning">
+							{pictures === 1 ? "It has a picture" : `It has ${pictures} pictures`}: pictures can't go up from the
+							browser yet. Take {pictures === 1 ? "it" : "them"} out, or publish it from <Link to="/write">Fold MD</Link>.
+						</p>
+					)}
+					{blocked && <p className="publish-warning">{preview?.limitReached}</p>}
+					{duplicate && (
+						<div className="publish-duplicate">
+							<p>
+								You published “{duplicate.title}” on {day(duplicate.publishedAt)}.{" "}
+								<a href={duplicate.url} target="_blank" rel="noreferrer">
+									View it
+								</a>
+							</p>
+							<label className="publish-check">
+								<input type="checkbox" checked={anyway} onChange={(e) => setAnyway(e.target.checked)} disabled={busy} />
+								<span>Publish this as a new post anyway</span>
+							</label>
+						</div>
+					)}
+				</>
 			)}
 
 			<label className="publish-check publish-pledge">
@@ -285,11 +496,58 @@ function PublishStep({
 				</span>
 			</label>
 
+			{!postscript && !fixing && (
+				<LinkField
+					label="Responds to a post? (optional)"
+					link={respondsToLink}
+					onLink={setRespondsToLink}
+					found={
+						respondsTo.piece
+							? respondsTo.piece.yours
+								? `A follow-up to your “${respondsTo.piece.title}”. That post will point forward to this one.`
+								: `A reply to “${respondsTo.piece.title}” by ${respondsTo.piece.author.name}. Their post will list it under Replies.`
+							: null
+					}
+					problem={respondsTo.problem}
+					disabled={busy}
+				/>
+			)}
+
 			{error && <p className="publish-error">{error}</p>}
 			<div className="publish-buttons">
-				<button type="button" className="publish-primary" disabled={!canPublish} onClick={publish}>
-					{busy ? (fixing ? "Fixing…" : "Publishing…") : fixing ? "Fix" : "Publish"}
+				{postscript ? (
+					<button type="button" className="publish-primary" disabled={!canAdd} onClick={addPostscript}>
+						{busy ? "Adding…" : "Add P.S."}
+					</button>
+				) : (
+					<button type="button" className="publish-primary" disabled={!canPublish} onClick={publish}>
+						{busy ? (fixing ? "Fixing…" : "Publishing…") : fixing ? "Fix" : "Publish"}
+					</button>
+				)}
+			</div>
+		</div>
+	);
+}
+
+/** The P.S. is up, under one of your posts. */
+function PostscriptAddedStep({ under, onStartNew, onClose }: { under: Piece; onStartNew: () => void; onClose: () => void }) {
+	return (
+		<div className="publish-form">
+			<p className="publish-message">It's at the end of “{under.title}”, with today's date.</p>
+			<div className="publish-buttons">
+				<button
+					type="button"
+					className="publish-secondary"
+					onClick={() => {
+						onStartNew();
+						onClose();
+					}}
+				>
+					Start a new post
 				</button>
+				<a className="publish-primary" href={`${under.url}#ps`}>
+					View it
+				</a>
 			</div>
 		</div>
 	);
@@ -317,6 +575,7 @@ function PublishedStep({ post, onStartNew, onClose }: { post: PublishedPost; onS
 				>
 					Start a new post
 				</button>
+				<CopyLink url={post.url} />
 				<a className="publish-primary" href={post.url}>
 					View it
 				</a>

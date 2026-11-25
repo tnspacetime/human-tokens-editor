@@ -29,7 +29,7 @@ export type Publisher = { id: string; name: string; image: string | null; author
  * site's own writer (/write/web), from your sign-in cookie. A cookie counts only
  * when the request comes from one of the site's own pages: browsers always
  * send the page's Origin with a POST, PUT or DELETE, and another website
- * can't fake it, so no other page can publish in your name.
+ * can't fake it, so no other page can publish in your name (fromThisSite).
  */
 export async function publisherFrom(request: Request): Promise<Publisher> {
 	const authorization = request.headers.get("authorization");
@@ -50,10 +50,20 @@ export async function publisherFrom(request: Request): Promise<Publisher> {
 	return { id: session.user.id, name: session.user.name, image: session.user.image ?? null, author };
 }
 
-/** Sent by one of the site's own pages (see publisherFrom). */
+/**
+ * Sent by one of the site's own pages (see publisherFrom). A change (POST,
+ * PUT, DELETE) must carry the site's Origin. A read (GET: looking up a post
+ * whose link you pasted) carries no Origin from the site's own pages, so it
+ * counts unless the browser says it came from elsewhere: another website's
+ * scripts can't read the answer, and the sign-in cookie (SameSite=Lax) isn't
+ * sent with their requests anyway.
+ */
 function fromThisSite(request: Request) {
 	const origin = request.headers.get("origin");
-	return origin !== null && origin === new URL(request.url).origin && request.headers.get("sec-fetch-site") !== "cross-site";
+	const site = request.headers.get("sec-fetch-site");
+	const here = new URL(request.url).origin;
+	if (request.method === "GET") return (origin === null || origin === here) && (site === null || site === "same-origin");
+	return origin !== null && origin === here && site !== "cross-site";
 }
 
 function requireAuthor(publisher: Publisher): Author {

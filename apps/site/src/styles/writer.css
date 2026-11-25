@@ -658,3 +658,64 @@ html:has(main.writer-page) .site-footer {
 	background: var(--fill);
 	color: var(--ink);
 }
+
+/* Post or P.S.: what the draft goes up as. */
+.publish-kinds {
+	display: grid;
+	grid-template-columns: 1fr 1fr;
+	padding: 3px;
+	border-radius: 999px;
+	background: var(--fill);
+}
+
+.publish-kinds button {
+	height: 30px;
+	border: 0;
+	border-radius: 999px;
+	background: none;
+	color: var(--muted);
+	font: 600 13px/1 var(--sans);
+	cursor: pointer;
+	transition:
+		background 0.25s ease,
+		color 0.25s ease;
+}
+
+.publish-kinds button[aria-checked="true"] {
+	background: var(--surface);
+	color: var(--ink);
+	box-shadow: 0 1px 3px var(--shade-3);
+}
+
+/* A pasted post link: what it is, or what's wrong with it. */
+.publish-link {
+	display: flex;
+	flex-direction: column;
+	gap: 6px;
+	font: 600 14px/1.3 var(--sans);
+}
+
+.publish-link input {
+	height: 38px;
+	padding: 0 12px;
+	border: 1px solid var(--line-strong);
+	border-radius: 10px;
+	background: var(--surface);
+	color: var(--ink);
+	font: 15px/1 var(--sans);
+}
+
+.publish-link small {
+	font: 500 13px/1.4 var(--sans);
+}
+
+.publish-found {
+	color: light-dark(#248a3d, #30d158);
+}
+
+.publish-count {
+	margin: 0;
+	color: var(--muted);
+	font: 500 13px/1 var(--sans);
+	font-variant-numeric: tabular-nums;
+}
