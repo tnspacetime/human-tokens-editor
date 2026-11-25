@@ -1,6 +1,7 @@
 import { imageSources } from "@human-tokens/renderer";
 import { Link } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
+import { answeringLink } from "../../lib/answering";
 import { refreshYou, type You } from "../../lib/you";
 import { Sheet } from "../Sheet";
 import { SignInPrompt } from "../SignIn";
@@ -180,7 +181,8 @@ export function PublishFlow({
 	const [postscriptUnder, setPostscriptUnder] = useState<Piece | null>(null);
 	useEffect(() => {
 		if (!open) return;
-		setKind("post");
+		// Started from a post's page as a P.S.: P.S. chosen (lib/answering.ts).
+		setKind(draft.answering?.as === "ps" ? "ps" : "post");
 		setPostscriptUnder(null);
 	}, [open]);
 	const changed = published ? draft.text !== published.markdown : true;
@@ -310,8 +312,10 @@ function PublishStep({
 	const [preview, setPreview] = useState<Preview | null>(null);
 	const [pledged, setPledged] = useState(false);
 	const [anyway, setAnyway] = useState(false);
-	const [respondsToLink, setRespondsToLink] = useState("");
-	const [postscriptLink, setPostscriptLink] = useState("");
+	// Started from a post's page: its link already in (lib/answering.ts).
+	const answering = draft.answering;
+	const [respondsToLink, setRespondsToLink] = useState(() => (answering && answering.as !== "ps" ? answeringLink(answering) : ""));
+	const [postscriptLink, setPostscriptLink] = useState(() => (answering?.as === "ps" ? answeringLink(answering) : ""));
 	const [busy, setBusy] = useState(false);
 	const [error, setError] = useState<string | null>(null);
 	const pictures = imageSources(draft.text).length;

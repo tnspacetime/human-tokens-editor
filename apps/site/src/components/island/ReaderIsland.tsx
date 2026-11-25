@@ -9,6 +9,7 @@ import { QualityChoices } from "../Qualities";
 import { QualityIcon } from "../QualityIcon";
 import { RollingNumber } from "../RollingNumber";
 import { Sheet } from "../Sheet";
+import { Respond } from "./Respond";
 import { useDismiss } from "./useDismiss";
 
 // Reading a piece: a second, smaller island under the first, with what
@@ -19,7 +20,8 @@ import { useDismiss } from "./useDismiss";
 // others have written pieces in reply, a Replies button slides those down. The counts roll like the live
 // board's when they change. The stored page has no counts (they'd be as old
 // as it); a moment after it appears, the browser has them (at most 5 minutes
-// old) and yours, and they roll in. Your own choices show at once.
+// old) and yours, and they roll in. Your own choices show at once. Last,
+// the pen: what you can write to it (Respond).
 export function ReaderIsland({ post: page }: { post: PostPage }) {
 	const post = usePostView(page);
 	const [open, setOpen] = useState<"qualities" | "comments" | "ps" | "replies" | null>(null);
@@ -119,6 +121,8 @@ export function ReaderIsland({ post: page }: { post: PostPage }) {
 						</button>
 					</>
 				)}
+				<span className="island-divider" aria-hidden="true" />
+				<Respond post={post} />
 			</div>
 			{replies > 0 && (
 				<div id="reader-replies" className="island-sheet ps-sheet" data-open={open === "replies" || undefined} inert={open !== "replies"}>

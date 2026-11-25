@@ -143,6 +143,50 @@ html:has(main.writer-page) .site-footer {
 	}
 }
 
+/* What the draft answers, started from a post's page: in the toolbar where
+   there's room; on a phone, over the status line instead. */
+.writer-answering {
+	display: none;
+}
+
+.writer-answering-text {
+	max-width: min(36vw, 340px);
+	padding: 0 4px 0 12px;
+	overflow: hidden;
+	color: var(--ink-soft);
+	font: 500 13px/1 var(--sans);
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.writer-status-answering {
+	display: block;
+	margin-bottom: 4px;
+	color: var(--w-ink);
+}
+
+.writer-status-answering button {
+	margin-left: 8px;
+	padding: 0;
+	background: none;
+	border: 0;
+	color: var(--w-secondary);
+	font: inherit;
+	text-decoration: underline;
+	text-underline-offset: 2px;
+	cursor: pointer;
+	pointer-events: auto;
+}
+
+@media (min-width: 720px) {
+	.writer-answering {
+		display: flex;
+	}
+	.writer-status-answering {
+		display: none;
+	}
+}
+
 /* Publish: the one coloured thing, like Fold MD's publish pill. */
 .writer-publish {
 	display: flex;

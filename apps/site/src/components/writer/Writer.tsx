@@ -1,9 +1,11 @@
 import { summarize } from "@human-tokens/renderer";
 import type { EditorView } from "@codemirror/view";
-import { Link } from "@tanstack/react-router";
+import { Link, useLocation } from "@tanstack/react-router";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
+import { type Answering, asAnswering } from "../../lib/answering";
 import { useYou } from "../../lib/you";
+import { Sheet } from "../Sheet";
 import { type Draft, download, emptyDraft, fixable, loadDraft, type PublishedPost, saveDraft } from "./draft";
 import { createEditor, topLine } from "./editor";
 import { PublishFlow } from "./PublishFlow";
@@ -19,6 +21,10 @@ import { FoldSheet, renderer } from "./sheet";
 // site's island; under them, the sheet (warm, its own colour) lies over the
 // top of the writing, and the text slides up under it as you scroll. Pull
 // its edge to make it taller or shorter.
+//
+// From a post's page (the reader island's pen) it opens on a reply, a
+// follow-up or a P.S. to that post: in a new draft, after asking if the one
+// here isn't published yet.
 
 type Mode = "under" | "focus";
 
@@ -52,6 +58,9 @@ export default function Writer() {
 	const [sheetOpen, setSheetOpen] = useState(() => stored(SHEET_KEY, ["open", "closed"] as const, "open") === "open");
 	const [previewOpen, setPreviewOpen] = useState(false);
 	const [publishing, setPublishing] = useState(false);
+	// Arrived from a post's page while a draft here isn't published: start the answer in its place?
+	const [asking, setAsking] = useState<Answering | null>(null);
+	const arriving = useLocation({ select: (location) => location.state.answering });
 
 	const writerRef = useRef<HTMLDivElement>(null);
 	const scrollerRef = useRef<HTMLDivElement>(null);
@@ -193,6 +202,18 @@ export default function Writer() {
 		return () => window.removeEventListener("beforeunload", warn);
 	}, [kept]);
 
+	// Arrived from a post's page: a new draft answering it, or ask first if this one isn't published.
+	useEffect(() => {
+		const next = asAnswering(arriving);
+		if (!next) return;
+		// Taken once: a reload or Back mustn't bring it again.
+		window.history.replaceState({ ...window.history.state, answering: undefined }, "");
+		const current = draftRef.current;
+		const done = !current.text.trim() || (current.published !== null && current.text === current.published.markdown);
+		if (done) replaceDraft(emptyDraft(next));
+		else setAsking(next);
+	}, [arriving]);
+
 	// Pull the sheet's edge down or up; double-click it to let it open with the scrolling again.
 	function pull(event: React.PointerEvent<HTMLDivElement>) {
 		event.preventDefault();
@@ -292,6 +313,22 @@ export default function Writer() {
 						<Icon name="download" />
 					</button>
 				</div>
+				{draft.answering && !published && (
+					<div className="writer-capsule writer-answering">
+						<span className="writer-answering-text" title={answeringLabel(draft.answering)}>
+							{answeringLabel(draft.answering)}
+						</span>
+						<button
+							type="button"
+							className="writer-tool"
+							onClick={() => replaceDraft({ ...draftRef.current, answering: null })}
+							title="Publish it as a post of its own"
+							aria-label="Not an answer: publish it as a post of its own"
+						>
+							<Icon name="close" />
+						</button>
+					</div>
+				)}
 				<button
 					type="button"
 					className="writer-publish"
@@ -328,6 +365,15 @@ export default function Writer() {
 			<div ref={editorRef} className="writer-editor" />
 
 			<p className="writer-status" role="status">
+				{/* On a phone the toolbar has no room for what the draft answers: it's here instead. */}
+				{draft.answering && !published && (
+					<span className="writer-status-answering">
+						{answeringLabel(draft.answering)}
+						<button type="button" onClick={() => replaceDraft({ ...draftRef.current, answering: null })}>
+							Not an answer
+						</button>
+					</span>
+				)}
 				<span>{kept ? "Saved in this browser only" : "This browser isn't keeping it: download it before you leave"}</span>
 				<span aria-hidden="true"> · </span>
 				<span>
@@ -347,8 +393,45 @@ export default function Writer() {
 				onPublished={(post: PublishedPost, sourceId: string) => replaceDraft({ ...draftRef.current, sourceId, published: post })}
 				onStartNew={() => replaceDraft(emptyDraft())}
 			/>
+
+			<Sheet
+				open={asking !== null}
+				onClose={() => setAsking(null)}
+				title={asking ? `Start ${ANSWER_NAMES[asking.as]}?` : ""}
+				footer={
+					<div className="comment-form-actions">
+						<button type="button" className="link-button" onClick={() => setAsking(null)}>
+							Keep this draft
+						</button>
+						<button
+							type="button"
+							className="publish-primary"
+							onClick={() => {
+								if (asking) replaceDraft(emptyDraft(asking));
+								setAsking(null);
+							}}
+						>
+							Start {ANSWER_NAMES[asking?.as ?? "reply"]}
+						</button>
+					</div>
+				}
+			>
+				<p className="publish-message">
+					The draft here isn’t published. Starting {ANSWER_NAMES[asking?.as ?? "reply"]} to “{asking?.title}” clears it. To keep
+					it, download it first.
+				</p>
+			</Sheet>
 		</div>
 	);
+}
+
+const ANSWER_NAMES = { reply: "a reply", "follow-up": "a follow-up", ps: "a P.S." } as const;
+
+/** What the draft answers, as the toolbar says it. */
+function answeringLabel(a: Answering) {
+	if (a.as === "reply") return `Reply to “${a.title}” by ${a.author}`;
+	if (a.as === "follow-up") return `Follow-up to “${a.title}”`;
+	return `P.S. under “${a.title}”`;
 }
 
 /** The post as readers will see it: a page that comes down over the writer. */
@@ -422,7 +505,7 @@ function Preview({
 }
 
 /** The toolbar's symbols, drawn after Fold MD's (SF Symbols there). */
-function Icon({ name }: { name: "under" | "focus" | "sheet" | "page" | "download" | "publish" | "check" }) {
+function Icon({ name }: { name: "under" | "focus" | "sheet" | "page" | "download" | "publish" | "check" | "close" }) {
 	const paths: Record<typeof name, React.ReactNode> = {
 		under: <path d="M8 14V5.5M4.5 9 8 5.5 11.5 9M3 2.5h10" />,
 		focus: (
@@ -447,6 +530,7 @@ function Icon({ name }: { name: "under" | "focus" | "sheet" | "page" | "download
 		download: <path d="M8 2.5v8M4.5 7.5 8 11l3.5-3.5M3 13.5h10" />,
 		publish: <path d="M8 13V3.5M4.5 7 8 3.5 11.5 7" />,
 		check: <path d="m3.5 8.5 3 3 6-7" />,
+		close: <path d="m4.5 4.5 7 7M11.5 4.5l-7 7" />,
 	};
 	return (
 		<svg className="writer-icon" viewBox="0 0 16 16" aria-hidden="true">
