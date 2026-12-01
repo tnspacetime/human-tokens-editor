@@ -204,8 +204,8 @@ const escapeXml = (s: string) =>
 
 function cardSvg(title: string, author: string): string {
 	const { lines, fontSize, lineHeight } = layoutTitle(title);
-	const cleanAuthor = author.replace(/\s+/g, " ").trim();
-	const shownAuthor = measure(cleanAuthor, 34) > CONTENT_WIDTH ? truncateLine(cleanAuthor, 34, CONTENT_WIDTH) : cleanAuthor;
+	const byline = `by ${author.replace(/\s+/g, " ").trim()}`;
+	const shownAuthor = measure(byline, 34) > CONTENT_WIDTH ? truncateLine(byline, 34, CONTENT_WIDTH) : byline;
 
 	// Vertically center the title + author block between the brand header (bottom ~128) and footer (top ~528).
 	const authorGap = 24;
