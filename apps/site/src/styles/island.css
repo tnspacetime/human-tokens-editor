@@ -663,6 +663,33 @@
 	font-size: 13px;
 }
 
+/* On a phone the island is never wider than the screen. What readers chose
+   (one button: it opens the whole list) gives way first, fading at its edge,
+   so the buttons after it, and the pen, stay in reach. */
+@media (max-width: 734px) {
+	.reader-island {
+		max-width: calc(100vw - 16px);
+	}
+	.reader-island > * {
+		flex-shrink: 0;
+	}
+	.reader-island > .reader-seg:first-child {
+		flex-shrink: 1;
+		min-width: 0;
+		overflow: hidden;
+		/* The fade is as wide as the button's own padding: nothing fades while it all fits. */
+		-webkit-mask-image: linear-gradient(to right, #000 calc(100% - 11px), transparent);
+		mask-image: linear-gradient(to right, #000 calc(100% - 11px), transparent);
+	}
+	.reader-island > .reader-seg:first-child .signal {
+		flex-shrink: 0;
+	}
+	/* No comments yet: just the mark, as when there's a count. The room goes to what readers chose. */
+	.reader-seg .signal-word {
+		display: none;
+	}
+}
+
 /* On a phone there's no room for both: while the pen is open, the other buttons step aside. */
 @media (max-width: 734px) {
 	.reader-island:has(.reader-respond-pen[aria-expanded="true"]) > :is(.reader-seg, .island-divider) {

@@ -69,7 +69,8 @@ export function ReaderIsland({ post: page }: { post: PostPage }) {
 				>
 					<span className="signal signal-comments">
 						<QualityIcon name="comments" />
-						{!post.live ? null : comments > 0 ? <RollingNumber value={comments} /> : "Comment"}
+						{/* No comments yet: the word, where there's room for it (not on a phone: island.css). */}
+						{!post.live ? null : comments > 0 ? <RollingNumber value={comments} /> : <span className="signal-word">Comment</span>}
 					</span>
 				</button>
 
