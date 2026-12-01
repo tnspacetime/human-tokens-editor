@@ -14,3 +14,8 @@ declare namespace Cloudflare {
 		GITHUB_CLIENT_SECRET?: string;
 	}
 }
+
+declare module "*.wasm" {
+	const wasm: WebAssembly.Module;
+	export default wasm;
+}

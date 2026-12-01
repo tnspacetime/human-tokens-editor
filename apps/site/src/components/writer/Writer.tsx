@@ -174,6 +174,7 @@ export default function Writer() {
 				clearTimeout(state.saving || undefined);
 				state.saving = setTimeout(() => setKept(saveDraft(draftRef.current)), 300);
 				clearTimeout(state.rendering || undefined);
+				state.rendering = 0;
 				if (state.sheetOpen) {
 					state.rendering = setTimeout(() => {
 						state.rendering = 0;

@@ -20,6 +20,7 @@ export function share({
 	path,
 	type = "website",
 	article,
+	image,
 }: {
 	/** The page's own name, without the site's: "The rules", a piece's title. Omit on the homepage. */
 	title?: string;
@@ -28,6 +29,8 @@ export function share({
 	path: string;
 	type?: "website" | "article" | "profile";
 	article?: { publishedAt: string; authorPath: string };
+	/** Override the site-wide default share picture (public/og.png) for this page. */
+	image?: { path: string; alt: string; width?: number; height?: number };
 }): { meta: Meta[]; links: Meta[] } {
 	const url = SITE.url + path;
 	const meta: Meta[] = [
@@ -38,6 +41,16 @@ export function share({
 		{ property: "og:url", content: url },
 		{ property: "og:type", content: type },
 	];
+	if (image) {
+		const imageUrl = SITE.url + image.path;
+		meta.push(
+			{ property: "og:image", content: imageUrl },
+			{ property: "og:image:width", content: String(image.width ?? SITE.image.width) },
+			{ property: "og:image:height", content: String(image.height ?? SITE.image.height) },
+			{ property: "og:image:alt", content: image.alt },
+			{ name: "twitter:image", content: imageUrl },
+		);
+	}
 	if (article) {
 		meta.push(
 			{ property: "article:published_time", content: article.publishedAt },
@@ -57,4 +70,5 @@ export const SHARED_META: Meta[] = [
 	{ property: "og:image:alt", content: SITE.image.alt },
 	// X reads og: for the title, line and picture; this asks for the large picture.
 	{ name: "twitter:card", content: "summary_large_image" },
+	{ name: "twitter:image", content: SITE.url + SITE.image.path },
 ];

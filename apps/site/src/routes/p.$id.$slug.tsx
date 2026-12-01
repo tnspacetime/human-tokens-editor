@@ -37,6 +37,10 @@ export const Route = createFileRoute("/p/$id/$slug")({
 					path: `/p/${post.id}/${post.slug}`,
 					type: "article",
 					article: { publishedAt: post.publishedAt, authorPath: `/@${post.author.handle}` },
+					image: {
+						path: `/og/p/${post.id}/${post.slug}.png`,
+						alt: `${post.title} — ${post.author.name}`,
+					},
 				})
 			: {},
 	component: PostRoute,

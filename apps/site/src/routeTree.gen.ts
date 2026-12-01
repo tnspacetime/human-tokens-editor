@@ -29,6 +29,7 @@ import { Route as ApiAuthSplatRouteImport } from './routes/api.auth.$'
 import { Route as ApiFoldSplatRouteImport } from './routes/api.fold.$'
 import { Route as ArchiveYearMonthRouteImport } from './routes/archive.$year_.$month'
 import { Route as PIdSlugRouteImport } from './routes/p.$id.$slug'
+import { Route as OgPIdChar123slugChar125DotpngRouteImport } from './routes/og.p.$id.{$slug}[.]png'
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
@@ -132,6 +133,12 @@ const PIdSlugRoute = PIdSlugRouteImport.update({
   path: '/p/$id/$slug',
   getParentRoute: () => rootRouteImport,
 } as any)
+const OgPIdChar123slugChar125DotpngRoute =
+  OgPIdChar123slugChar125DotpngRouteImport.update({
+    id: '/og/p/$id/{$slug}.png',
+    path: '/og/p/$id/{$slug}.png',
+    getParentRoute: () => rootRouteImport,
+  } as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
@@ -154,6 +161,7 @@ export interface FileRoutesByFullPath {
   '/api/fold/$': typeof ApiFoldSplatRoute
   '/archive/$year/$month': typeof ArchiveYearMonthRoute
   '/p/$id/$slug': typeof PIdSlugRoute
+  '/og/p/$id/{$slug}.png': typeof OgPIdChar123slugChar125DotpngRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
@@ -176,6 +184,7 @@ export interface FileRoutesByTo {
   '/api/fold/$': typeof ApiFoldSplatRoute
   '/archive/$year/$month': typeof ArchiveYearMonthRoute
   '/p/$id/$slug': typeof PIdSlugRoute
+  '/og/p/$id/{$slug}.png': typeof OgPIdChar123slugChar125DotpngRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
@@ -199,6 +208,7 @@ export interface FileRoutesById {
   '/api/fold/$': typeof ApiFoldSplatRoute
   '/archive/$year_/$month': typeof ArchiveYearMonthRoute
   '/p/$id/$slug': typeof PIdSlugRoute
+  '/og/p/$id/{$slug}.png': typeof OgPIdChar123slugChar125DotpngRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
@@ -223,6 +233,7 @@ export interface FileRouteTypes {
     | '/api/fold/$'
     | '/archive/$year/$month'
     | '/p/$id/$slug'
+    | '/og/p/$id/{$slug}.png'
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/'
@@ -245,6 +256,7 @@ export interface FileRouteTypes {
     | '/api/fold/$'
     | '/archive/$year/$month'
     | '/p/$id/$slug'
+    | '/og/p/$id/{$slug}.png'
   id:
     | '__root__'
     | '/'
@@ -267,6 +279,7 @@ export interface FileRouteTypes {
     | '/api/fold/$'
     | '/archive/$year_/$month'
     | '/p/$id/$slug'
+    | '/og/p/$id/{$slug}.png'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
@@ -290,6 +303,7 @@ export interface RootRouteChildren {
   ApiFoldSplatRoute: typeof ApiFoldSplatRoute
   ArchiveYearMonthRoute: typeof ArchiveYearMonthRoute
   PIdSlugRoute: typeof PIdSlugRoute
+  OgPIdChar123slugChar125DotpngRoute: typeof OgPIdChar123slugChar125DotpngRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -434,6 +448,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof PIdSlugRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/og/p/$id/{$slug}.png': {
+      id: '/og/p/$id/{$slug}.png'
+      path: '/og/p/$id/{$slug}.png'
+      fullPath: '/og/p/$id/{$slug}.png'
+      preLoaderRoute: typeof OgPIdChar123slugChar125DotpngRouteImport
+      parentRoute: typeof rootRouteImport
+    }
   }
 }
 
@@ -458,6 +479,7 @@ const rootRouteChildren: RootRouteChildren = {
   ApiFoldSplatRoute: ApiFoldSplatRoute,
   ArchiveYearMonthRoute: ArchiveYearMonthRoute,
   PIdSlugRoute: PIdSlugRoute,
+  OgPIdChar123slugChar125DotpngRoute: OgPIdChar123slugChar125DotpngRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)
