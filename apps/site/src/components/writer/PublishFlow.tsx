@@ -67,7 +67,7 @@ const time = (iso: string) => new Date(iso).toLocaleTimeString([], { hour: "nume
 const day = (iso: string) => new Date(iso).toLocaleDateString([], { day: "numeric", month: "long", year: "numeric" });
 
 const LOCKED =
-	"Its text is locked now: it's been up for more than 15 minutes, or someone else has reacted or commented. To publish this version, start it as a new post.";
+	"Its text is locked now: it's been up for more than 15 minutes, or someone else has reacted or commented. You can publish this version as a new post, or add a P.S. under it.";
 
 /** What the draft goes up as: a post (new, or a fix), or a P.S. under one of your posts. */
 type Kind = "post" | "ps";
@@ -166,6 +166,7 @@ export function PublishFlow({
 	you,
 	draft,
 	onPublished,
+	onLocked,
 	onStartNew,
 }: {
 	open: boolean;
@@ -173,18 +174,22 @@ export function PublishFlow({
 	you: You | null;
 	draft: Draft;
 	onPublished: (post: PublishedPost, sourceId: string) => void;
+	onLocked: () => void;
 	onStartNew: () => void;
 }) {
 	const published = draft.published;
 	// A post or a P.S., and a P.S. just added: where it went (both start over each time the sheet opens).
-	const [kind, setKind] = useState<Kind>("post");
+	const [kind, setKind] = useState<Kind>(() => (draft.answering?.as === "ps" ? "ps" : "post"));
 	const [postscriptUnder, setPostscriptUnder] = useState<Piece | null>(null);
-	useEffect(() => {
-		if (!open) return;
-		// Started from a post's page as a P.S.: P.S. chosen (lib/answering.ts).
-		setKind(draft.answering?.as === "ps" ? "ps" : "post");
-		setPostscriptUnder(null);
-	}, [open]);
+	const [wasOpen, setWasOpen] = useState(open);
+	if (open !== wasOpen) {
+		setWasOpen(open);
+		if (open) {
+			// Started from a post's page as a P.S.: P.S. chosen before PublishStep mounts (lib/answering.ts).
+			setKind(draft.answering?.as === "ps" ? "ps" : "post");
+			setPostscriptUnder(null);
+		}
+	}
 	const changed = published ? draft.text !== published.markdown : true;
 	const fixing = Boolean(published && changed && fixable(published));
 	// Already up as it is: say so, rather than offering to publish it again.
@@ -194,7 +199,7 @@ export function PublishFlow({
 	let body: React.ReactNode;
 	if (postscriptUnder) {
 		title = "Your P.S. is up";
-		body = <PostscriptAddedStep under={postscriptUnder} onStartNew={onStartNew} onClose={onClose} />;
+		body = <PostscriptAddedStep under={postscriptUnder} onClose={onClose} />;
 	} else if (showingPublished && published) {
 		title = "Published";
 		body = <PublishedStep post={published} onStartNew={onStartNew} onClose={onClose} />;
@@ -222,7 +227,11 @@ export function PublishFlow({
 				fixing={fixing}
 				author={you.user.author}
 				onPublished={onPublished}
-				onPostscript={setPostscriptUnder}
+				onLocked={onLocked}
+				onPostscript={(under) => {
+					setPostscriptUnder(under);
+					onStartNew();
+				}}
 			/>
 		);
 	}
@@ -303,6 +312,7 @@ function PublishStep({
 	fixing,
 	author,
 	onPublished,
+	onLocked,
 	onPostscript,
 }: {
 	open: boolean;
@@ -312,6 +322,7 @@ function PublishStep({
 	fixing: boolean;
 	author: { name: string; handle: string };
 	onPublished: (post: PublishedPost, sourceId: string) => void;
+	onLocked: () => void;
 	onPostscript: (under: Piece) => void;
 }) {
 	const postscript = kind === "ps" && !fixing;
@@ -324,12 +335,12 @@ function PublishStep({
 	const [postscriptLink, setPostscriptLink] = useState(() => (answering?.as === "ps" ? answeringLink(answering) : ""));
 	const [busy, setBusy] = useState(false);
 	const [error, setError] = useState<string | null>(null);
-	const pictures = imageSources(draft.text).length;
+	const pictures = open ? imageSources(draft.text).length : 0;
 	const respondsTo = usePiece(open && !fixing ? respondsToLink : "");
 	const under = usePiece(open ? postscriptLink : "");
 
 	useEffect(() => {
-		if (!open) return;
+		if (!open || postscript) return;
 		let current = true;
 		api<Preview>("preview", "POST", { markdown: draft.text })
 			.then((answer) => current && setPreview(answer))
@@ -337,7 +348,7 @@ function PublishStep({
 		return () => {
 			current = false;
 		};
-	}, [open, draft.text]);
+	}, [open, postscript, draft.text]);
 
 	// A post: the checks.
 	const duplicate = !fixing ? preview?.duplicate : null;
@@ -348,7 +359,7 @@ function PublishStep({
 		Boolean(preview?.title) && pictures === 0 && pledged && !blocked && (!duplicate || anyway) && respondsToReady && !busy;
 
 	// A P.S.: under one of yours, short, words only.
-	const words = wordsIn(draft.text);
+	const words = open && postscript ? wordsIn(draft.text) : 0;
 	const postscriptIssue =
 		words === 0
 			? "Write the P.S. first."
@@ -378,7 +389,12 @@ function PublishStep({
 			});
 			onPublished({ id: post.id, url: post.url, title: post.title, fixableUntil: post.fixableUntil, markdown: draft.text }, sourceId);
 		} catch (failure) {
-			setError(failure instanceof ApiError && failure.status === 423 ? LOCKED : (failure as Error).message);
+			if (failure instanceof ApiError && failure.status === 423) {
+				onLocked();
+				setError(LOCKED);
+			} else {
+				setError((failure as Error).message);
+			}
 			setBusy(false);
 		}
 	}
@@ -540,20 +556,13 @@ function PublishStep({
 	);
 }
 
-/** The P.S. is up, under one of your posts. */
-function PostscriptAddedStep({ under, onStartNew, onClose }: { under: Piece; onStartNew: () => void; onClose: () => void }) {
+/** The P.S. is up, under one of your posts (the draft was cleared on success). */
+function PostscriptAddedStep({ under, onClose }: { under: Piece; onClose: () => void }) {
 	return (
 		<div className="publish-form">
 			<p className="publish-message">It's at the end of “{under.title}”, with today's date.</p>
 			<div className="publish-buttons">
-				<button
-					type="button"
-					className="publish-secondary"
-					onClick={() => {
-						onStartNew();
-						onClose();
-					}}
-				>
+				<button type="button" className="publish-secondary" onClick={onClose}>
 					Start a new post
 				</button>
 				<a className="publish-primary" href={`${under.url}#ps`}>

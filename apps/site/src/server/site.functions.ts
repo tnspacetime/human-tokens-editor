@@ -9,7 +9,7 @@ import { authorIdFor, deleteOwnPost, loadAuthorPage, loadAuthorPosts } from "./a
 import { listFeed } from "./feed.server";
 import { loadComments, loadPost, loadPostLive, loadPostYou } from "./posts.server";
 import { ARCHIVE_KEEP, HOME_KEEP, keepAuthor, keepPost, LIVE_KEEP_SECONDS } from "../lib/keep";
-import { loadRanking, loadTrails } from "./ranking.server";
+import { loadHomepageBoards } from "./ranking.server";
 import { forget, keepResponse, pagesShowing, TAGS } from "./cache.server";
 import { toggleQuality } from "./reactions.server";
 import { currentUser, requireUser, signInOptions } from "./auth.server";
@@ -45,8 +45,7 @@ const fromAddress = (value: unknown) => (typeof value === "string" ? value.slice
  */
 export const getRanking = createServerFn({ method: "GET" }).handler(async () => {
 	keepResponse(HOME_KEEP);
-	const [ranking, trails] = await Promise.all([loadRanking(), loadTrails()]);
-	return { ranking, trails };
+	return loadHomepageBoards();
 });
 
 /**

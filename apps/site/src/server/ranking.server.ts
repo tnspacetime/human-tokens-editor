@@ -136,7 +136,7 @@ export async function workOutRanking(now = Date.now()): Promise<Stored> {
 		.prepare(
 			`WITH chosen AS MATERIALIZED (
 			   SELECT post_id, SUM(n) AS month, SUM(CASE WHEN day >= ?2 THEN n ELSE 0 END) AS week, MAX(day) AS last
-			   FROM reaction_days WHERE day >= ?1 GROUP BY post_id
+			   FROM reaction_days WHERE day >= ?1 AND n > 0 GROUP BY post_id
 			 ),
 			 replies AS MATERIALIZED (
 			   SELECT c.* FROM chosen c JOIN posts p ON p.id = c.post_id AND p.published_at <= ?3 AND p.responds_to IS NOT NULL
@@ -151,7 +151,7 @@ export async function workOutRanking(now = Date.now()): Promise<Stored> {
 			.prepare(
 				`WITH period AS MATERIALIZED (
 				   SELECT post_id, quality, SUM(n) AS votes, MAX(${unit}) AS last
-				   FROM ${tallies} WHERE ${unit} >= ?1
+				   FROM ${tallies} WHERE ${unit} >= ?1 AND n > 0
 				   GROUP BY post_id, quality HAVING SUM(n) > 0
 				 )
 				 SELECT post_id, quality, votes FROM (
@@ -227,16 +227,11 @@ export async function workOutAllTimeIfDue(now = Date.now()) {
 	await workOutAllTime(now);
 }
 
-/** A stored board with its posts' titles. Worked out on the spot only if it never has been (just after deploying). */
-async function loadBoard(board: Board): Promise<Ranking> {
-	const row = await db().prepare("SELECT worked_out_at, lists FROM ranking WHERE board = ?").bind(board).first<{ worked_out_at: string; lists: string }>();
-	const stored: Pick<Stored, "workedOutAt" | "lists"> = row
-		? { workedOutAt: row.worked_out_at, lists: JSON.parse(row.lists) }
-		: await (board === "recent" ? workOutRanking() : workOutAllTime());
+/** All post ids named by a board's lists. */
+const listIds = (lists: Lists) => Object.values(lists).flatMap((byQuality) => Object.values(byQuality ?? {}).flat().map(([id]) => id));
 
-	// The posts every list names (at most 150).
-	const posts = await postsByIds([...new Set(Object.values(stored.lists).flatMap((byQuality) => Object.values(byQuality ?? {}).flat().map(([id]) => id)))]);
-
+/** A stored board's lists turned into a Ranking using already-loaded posts. */
+function buildRanking(board: Board, stored: Pick<Stored, "workedOutAt" | "lists">, posts: Map<string, TrailPost>): Ranking {
 	const shown = board === "recent" ? PERIODS : [{ id: "all" as const, label: "All time" }];
 	const periods: RankingPeriod[] = shown.map(({ id, label }) => ({
 		id,
@@ -258,11 +253,27 @@ async function loadBoard(board: Board): Promise<Ranking> {
 	return { periods, initial, workedOutAt: stored.workedOutAt, cadence: board === "recent" ? "hourly" : "daily" };
 }
 
-/** The homepage's board: Today, This week, This month (worked out hourly). */
-export const loadRanking = () => loadBoard("recent");
+/** Stored trails turned into Trails using already-loaded posts (any missing a deleted post is left out until the next work-out). */
+function buildTrails(stored: Record<TrailPeriod, StoredTrail[]>, posts: Map<string, TrailPost>): Trails {
+	const withPosts = (trails: StoredTrail[]): Trail[] =>
+		trails.flatMap(({ votes, shown, more }) => {
+			const found = shown.map((id) => posts.get(id));
+			return found.every((post) => post) ? [{ votes, posts: found as TrailPost[], more }] : [];
+		});
+	return { week: withPosts(stored.week), month: withPosts(stored.month), all: withPosts(stored.all) };
+}
 
-/** The archive's board: All time (worked out daily). */
-export const loadAllTime = () => loadBoard("all_time");
+/** The archive's board: All time (worked out daily). Worked out on the spot only if it never has been. */
+export async function loadAllTime(): Promise<Ranking> {
+	const row = await db()
+		.prepare("SELECT worked_out_at, lists FROM ranking WHERE board = 'all_time'")
+		.first<{ worked_out_at: string; lists: string }>();
+	const stored: Pick<Stored, "workedOutAt" | "lists"> = row
+		? { workedOutAt: row.worked_out_at, lists: JSON.parse(row.lists) }
+		: await workOutAllTime();
+	const posts = await postsByIds([...new Set(listIds(stored.lists))]);
+	return buildRanking("all_time", stored, posts);
+}
 
 /** Titles and authors for these posts, in one query per 100. */
 async function postsByIds(ids: string[]): Promise<Map<string, TrailPost>> {
@@ -280,30 +291,33 @@ async function postsByIds(ids: string[]): Promise<Map<string, TrailPost>> {
 }
 
 /**
- * The homepage's trails: This week and This month from the hourly board,
- * All time from the daily one, with their posts' titles (at most 60 posts).
- * A board not worked out with its trails yet (just after deploying) is
- * worked out on the spot. A trail missing one of its posts (deleted since)
- * is left out until the next work-out.
+ * The homepage's boards in one pass: the hourly ranking (Today, This week,
+ * This month) and the trails (This week and This month from the hourly
+ * board, All time from the daily one), with their posts' titles looked up
+ * once across both. A board not worked out with its trails yet (just after
+ * deploying) is worked out on the spot.
  */
-export async function loadTrails(): Promise<Trails> {
+export async function loadHomepageBoards(): Promise<{ ranking: Ranking; trails: Trails }> {
 	const { results } = await db()
-		.prepare("SELECT board, trails FROM ranking WHERE board IN ('recent', 'all_time')")
-		.all<{ board: Board; trails: string | null }>();
-	const kept = new Map(results.map((row) => [row.board, row.trails]));
-	const read = async (board: Board): Promise<StoredTrails> => {
-		const trails = kept.get(board);
-		if (trails) return JSON.parse(trails);
-		return (await (board === "recent" ? workOutRanking() : workOutAllTime())).trails;
+		.prepare("SELECT board, worked_out_at, lists, trails FROM ranking WHERE board IN ('recent', 'all_time')")
+		.all<{ board: Board; worked_out_at: string; lists: string; trails: string | null }>();
+	const rows = new Map(results.map((row) => [row.board, row]));
+	const read = async (board: Board): Promise<Stored> => {
+		const row = rows.get(board);
+		if (row?.trails) return { workedOutAt: row.worked_out_at, lists: JSON.parse(row.lists), trails: JSON.parse(row.trails) };
+		return board === "recent" ? workOutRanking() : workOutAllTime();
 	};
 	const [recent, allTime] = await Promise.all([read("recent"), read("all_time")]);
-	const stored: Record<TrailPeriod, StoredTrail[]> = { week: recent.week ?? [], month: recent.month ?? [], all: allTime.all ?? [] };
-
-	const posts = await postsByIds([...new Set(Object.values(stored).flatMap((trails) => trails.flatMap((trail) => trail.shown)))]);
-	const withPosts = (trails: StoredTrail[]): Trail[] =>
-		trails.flatMap(({ votes, shown, more }) => {
-			const found = shown.map((id) => posts.get(id));
-			return found.every((post) => post) ? [{ votes, posts: found as TrailPost[], more }] : [];
-		});
-	return { week: withPosts(stored.week), month: withPosts(stored.month), all: withPosts(stored.all) };
+	const storedTrails: Record<TrailPeriod, StoredTrail[]> = {
+		week: recent.trails.week ?? [],
+		month: recent.trails.month ?? [],
+		all: allTime.trails.all ?? [],
+	};
+	const posts = await postsByIds([
+		...new Set([...listIds(recent.lists), ...Object.values(storedTrails).flatMap((trails) => trails.flatMap((trail) => trail.shown))]),
+	]);
+	return {
+		ranking: buildRanking("recent", recent, posts),
+		trails: buildTrails(storedTrails, posts),
+	};
 }

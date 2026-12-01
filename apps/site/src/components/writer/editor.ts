@@ -1,6 +1,6 @@
 import { history, defaultKeymap, historyKeymap, indentWithTab } from "@codemirror/commands";
 import { markdown, markdownLanguage } from "@codemirror/lang-markdown";
-import { HighlightStyle, syntaxHighlighting } from "@codemirror/language";
+import { HighlightStyle, syntaxHighlighting, syntaxTree } from "@codemirror/language";
 import { EditorState, RangeSetBuilder } from "@codemirror/state";
 import {
 	Decoration,
@@ -37,25 +37,123 @@ const markdownStyle = HighlightStyle.define([
 ]);
 
 // Maths: $…$ inline and $$…$$ blocks, teal and in mono, as in Fold MD.
-// (A whole post is small: finding them in all of it on each change is cheap.)
-const MATH = /\$\$[\s\S]+?\$\$|(?<![\\$\w])\$(?![\s$])[^$\n]+?(?<![\s\\])\$(?![\w$])/g;
+// Display blocks ($$…$$) are matched across the whole document so viewport
+// boundaries can't invert their pairing; inline maths ($…$, single-line) and
+// decorations are built only for visible lines, skipping code nodes.
+const INLINE_MATH = /(?<![\\$\w])\$(?![\s$])[^$\n]+?(?<![\s\\])\$(?![\w$])/g;
 const mathMark = Decoration.mark({ class: "md-math" });
+const CODE_NODES = new Set(["FencedCode", "CodeBlock", "InlineCode", "CodeText"]);
 
-function findMath(state: EditorState): DecorationSet {
-	const builder = new RangeSetBuilder<Decoration>();
+type Span = { from: number; to: number };
+
+function inCode(state: EditorState, pos: number): boolean {
+	let node: ReturnType<ReturnType<typeof syntaxTree>["resolveInner"]> | null = syntaxTree(state).resolveInner(pos, 1);
+	while (node) {
+		if (CODE_NODES.has(node.name)) return true;
+		node = node.parent;
+	}
+	return false;
+}
+
+function findDisplayMath(state: EditorState): Span[] {
+	const spans: Span[] = [];
 	const text = state.doc.toString();
-	for (const match of text.matchAll(MATH)) builder.add(match.index, match.index + match[0].length, mathMark);
+	let i = 0;
+	while (true) {
+		const open = text.indexOf("$$", i);
+		if (open < 0) break;
+		if (inCode(state, open)) {
+			i = open + 2;
+			continue;
+		}
+		// Match /\$\$[\s\S]+?\$\$/: at least one character between opening and closing $$.
+		let search = open + 3;
+		let close = -1;
+		while (true) {
+			close = text.indexOf("$$", search);
+			if (close < 0) break;
+			if (!inCode(state, close)) break;
+			search = close + 2;
+		}
+		if (close < 0) break;
+		spans.push({ from: open, to: close + 2 });
+		i = close + 2;
+	}
+	return spans;
+}
+
+/** Visible ranges expanded to full lines and merged, so inline $…$ is never clipped mid-line. */
+function visibleLineRanges(view: EditorView): Span[] {
+	const ranges: Span[] = [];
+	const { doc } = view.state;
+	for (const { from, to } of view.visibleRanges) {
+		const start = doc.lineAt(from).from;
+		const end = doc.lineAt(to).to;
+		const prev = ranges[ranges.length - 1];
+		if (prev && start <= prev.to) prev.to = Math.max(prev.to, end);
+		else ranges.push({ from: start, to: end });
+	}
+	return ranges;
+}
+
+function addInlineMath(
+	state: EditorState,
+	builder: RangeSetBuilder<Decoration>,
+	from: number,
+	to: number,
+	lineFrom: number,
+	lineTo: number,
+) {
+	if (from >= to) return;
+	// Pad by one character when abutting a $$ span so lookbehind/lookahead see the real neighbours.
+	const sliceFrom = from > lineFrom ? from - 1 : from;
+	const sliceTo = to < lineTo ? to + 1 : to;
+	const slice = state.sliceDoc(sliceFrom, sliceTo);
+	for (const match of slice.matchAll(INLINE_MATH)) {
+		const start = sliceFrom + match.index;
+		const end = start + match[0].length;
+		if (start >= from && end <= to && !inCode(state, start)) builder.add(start, end, mathMark);
+	}
+}
+
+function buildMath(view: EditorView, display: Span[]): DecorationSet {
+	const builder = new RangeSetBuilder<Decoration>();
+	const { state } = view;
+	let d = 0;
+	for (const { from, to } of visibleLineRanges(view)) {
+		while (d < display.length && display[d].to <= from) d++;
+		let cursor = from;
+		while (d < display.length && display[d].from < to) {
+			const span = display[d];
+			if (span.from > cursor) addInlineMath(state, builder, cursor, span.from, from, to);
+			const markFrom = Math.max(span.from, cursor);
+			const markTo = Math.min(span.to, to);
+			if (markFrom < markTo) builder.add(markFrom, markTo, mathMark);
+			cursor = markTo;
+			if (span.to <= to) d++;
+			else break;
+		}
+		if (cursor < to) addInlineMath(state, builder, cursor, to, from, to);
+	}
 	return builder.finish();
 }
 
 const maths = ViewPlugin.fromClass(
 	class {
+		display: Span[];
 		decorations: DecorationSet;
 		constructor(view: EditorView) {
-			this.decorations = findMath(view.state);
+			this.display = findDisplayMath(view.state);
+			this.decorations = buildMath(view, this.display);
 		}
 		update(update: ViewUpdate) {
-			if (update.docChanged) this.decorations = findMath(update.state);
+			const treeChanged = syntaxTree(update.startState) !== syntaxTree(update.state);
+			if (update.docChanged || treeChanged) {
+				this.display = findDisplayMath(update.state);
+				this.decorations = buildMath(update.view, this.display);
+			} else if (update.viewportChanged) {
+				this.decorations = buildMath(update.view, this.display);
+			}
 		}
 	},
 	{ decorations: (plugin) => plugin.decorations },

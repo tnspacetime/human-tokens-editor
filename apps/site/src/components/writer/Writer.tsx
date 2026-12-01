@@ -76,12 +76,17 @@ export default function Writer() {
 		cursor: 0,
 		/** Where you pulled the sheet's edge to (px under TOP), or null: it follows the text. */
 		pulled: null as number | null,
-		/** The sheet's height now (px). */
-		height: 0,
+		/** The sheet's height now (px); -1 until first set. */
+		height: -1,
 		/** Room left above the writing for the sheet (px): in "paragraph" only. */
 		room: -1,
+		/** Text changed while the sheet was closed; render it as soon as it opens. */
+		sheetDirty: false,
+		/** Suppresses the echo from replaceDraft's own dispatch into CodeMirror. */
+		replacing: false,
 		frame: 0,
-		rendering: 0,
+		rendering: 0 as ReturnType<typeof setTimeout> | 0,
+		syncing: 0 as ReturnType<typeof setTimeout> | 0,
 		saving: 0 as ReturnType<typeof setTimeout> | 0,
 	});
 
@@ -97,14 +102,22 @@ export default function Writer() {
 		const { view, sheet } = state;
 		const frame = writerRef.current;
 		if (!view || !sheet || !frame) return;
+		if (state.sheetOpen && state.sheetDirty) {
+			state.sheetDirty = false;
+			sheet.setText(draftRef.current.text);
+		}
 		const most = Math.max(80, window.innerHeight - TOP - 160);
 		const usual = Math.min(Math.round(window.innerHeight * 0.36), most);
 		const height = !state.sheetOpen
 			? 0
 			: Math.min(state.pulled ?? (state.mode === "under" ? Math.min(usual, view.scrollDOM.scrollTop) : usual), most);
 		const room = state.sheetOpen && state.mode === "focus" ? usual : 0;
-		state.height = height;
-		frame.style.setProperty("--sheet-h", `${height}px`);
+		// Read the editor's top line before mutating CSS variables, avoiding a forced layout.
+		const line = state.sheetOpen && state.mode === "under" ? topLine(view, height) : 0;
+		if (height !== state.height) {
+			state.height = height;
+			frame.style.setProperty("--sheet-h", `${height}px`);
+		}
 		if (room !== state.room) {
 			state.room = room;
 			frame.style.setProperty("--sheet-room", `${room}px`);
@@ -112,8 +125,8 @@ export default function Writer() {
 			view.requestMeasure({ read() {}, write: () => schedule() });
 		}
 		if (!state.sheetOpen) return;
-		if (state.mode === "under") sheet.showUnder(topLine(view, height));
-		else sheet.showFocus(state.cursor, smooth);
+		if (state.mode === "under") sheet.showUnder(line, height);
+		else sheet.showFocus(state.cursor, smooth, height);
 	}, []);
 
 	const schedule = useCallback(
@@ -133,25 +146,52 @@ export default function Writer() {
 		if (!scroller || !content || !host) return;
 		const sheet = new FoldSheet(scroller, content);
 		state.sheet = sheet;
-		sheet.setText(draftRef.current.text);
+		if (state.sheetOpen) sheet.setText(draftRef.current.text);
+		else state.sheetDirty = true;
 
-		const view = createEditor(host, draftRef.current.text, () => state.height, {
+		const view = createEditor(host, draftRef.current.text, () => Math.max(0, state.height), {
 			change(text) {
-				const next = { ...draftRef.current, text };
+				if (state.replacing) return;
+				const prev = draftRef.current;
+				const next = { ...prev, text };
 				draftRef.current = next;
-				setDraft(next);
-				// Saved a moment after you stop, set in the sheet on the next frame.
+				// Update React right away when toolbar state flips (empty↔non-empty, or published↔changed);
+				// otherwise debounce so word count doesn't re-render the tree on every keystroke.
+				const statusFlipped =
+					Boolean(text.trim()) !== Boolean(prev.text.trim()) ||
+					Boolean(prev.published && (text === prev.published.markdown) !== (prev.text === prev.published.markdown));
+				clearTimeout(state.syncing || undefined);
+				if (statusFlipped) {
+					state.syncing = 0;
+					setDraft(next);
+				} else {
+					state.syncing = setTimeout(() => {
+						state.syncing = 0;
+						setDraft(draftRef.current);
+					}, 150);
+				}
+				// Saved a moment after you stop; sheet re-renders debounced (and only while open).
 				clearTimeout(state.saving || undefined);
 				state.saving = setTimeout(() => setKept(saveDraft(draftRef.current)), 300);
-				cancelAnimationFrame(state.rendering);
-				state.rendering = requestAnimationFrame(() => {
-					sheet.setText(draftRef.current.text);
-					layout();
-				});
+				clearTimeout(state.rendering || undefined);
+				if (state.sheetOpen) {
+					state.rendering = setTimeout(() => {
+						state.rendering = 0;
+						if (state.sheetOpen) {
+							sheet.setText(draftRef.current.text);
+							layout(state.mode === "focus");
+						} else {
+							state.sheetDirty = true;
+						}
+					}, 90);
+				} else {
+					state.sheetDirty = true;
+				}
 			},
 			cursor(line) {
 				state.cursor = line;
-				if (state.mode === "focus") schedule(true);
+				// If a sheet re-render is queued, wait for it so paragraph mode doesn't light a stale block.
+				if (state.mode === "focus" && !state.rendering) schedule(true);
 			},
 		});
 		state.view = view;
@@ -177,6 +217,9 @@ export default function Writer() {
 			view.scrollDOM.removeEventListener("scroll", onScroll);
 			window.removeEventListener("resize", onResize);
 			scroller.removeEventListener("click", onClick);
+			cancelAnimationFrame(state.frame);
+			clearTimeout(state.rendering || undefined);
+			clearTimeout(state.syncing || undefined);
 			clearTimeout(state.saving || undefined);
 			saveDraft(draftRef.current);
 			view.destroy();
@@ -220,30 +263,58 @@ export default function Writer() {
 		const handle = event.currentTarget;
 		handle.setPointerCapture(event.pointerId);
 		const start = event.clientY;
-		const from = live.current.height;
+		const from = Math.max(0, live.current.height);
 		const move = (e: PointerEvent) => {
 			live.current.pulled = Math.max(0, from + e.clientY - start);
 			layout();
 		};
-		const up = () => {
+		const done = () => {
 			handle.removeEventListener("pointermove", move);
-			handle.removeEventListener("pointerup", up);
+			handle.removeEventListener("pointerup", done);
+			handle.removeEventListener("pointercancel", done);
 		};
 		handle.addEventListener("pointermove", move);
-		handle.addEventListener("pointerup", up);
+		handle.addEventListener("pointerup", done);
+		handle.addEventListener("pointercancel", done);
+	}
+
+	function flushDraft() {
+		clearTimeout(live.current.syncing || undefined);
+		live.current.syncing = 0;
+		setDraft(draftRef.current);
 	}
 
 	function replaceDraft(next: Draft) {
+		const state = live.current;
+		clearTimeout(state.syncing || undefined);
+		const hadPendingRender = state.rendering !== 0;
+		clearTimeout(state.rendering || undefined);
+		state.syncing = 0;
+		state.rendering = 0;
 		draftRef.current = next;
 		setDraft(next);
 		setKept(saveDraft(next));
-		const view = live.current.view;
-		if (view && view.state.doc.toString() !== next.text) {
-			view.dispatch({ changes: { from: 0, to: view.state.doc.length, insert: next.text } });
+		const view = state.view;
+		const textChanged = Boolean(view && view.state.doc.toString() !== next.text);
+		if (view && textChanged) {
+			state.replacing = true;
+			try {
+				view.dispatch({ changes: { from: 0, to: view.state.doc.length, insert: next.text } });
+			} finally {
+				state.replacing = false;
+			}
+		}
+		if (textChanged || hadPendingRender) {
+			if (state.sheetOpen && state.sheet) {
+				state.sheet.setText(next.text);
+				state.sheetDirty = false;
+				layout();
+			} else {
+				state.sheetDirty = true;
+			}
 		}
 	}
 
-	const title = useMemo(() => summarize(draft.text).title, [draft.text]);
 	const words = useMemo(() => countWords(draft.text), [draft.text]);
 	const published = draft.published;
 	const changed = !published || draft.text !== published.markdown;
@@ -295,7 +366,10 @@ export default function Writer() {
 						type="button"
 						className="writer-tool"
 						aria-pressed={previewOpen}
-						onClick={() => setPreviewOpen(true)}
+						onClick={() => {
+							flushDraft();
+							setPreviewOpen(true);
+						}}
 						title="Preview: the post as readers will see it"
 						aria-label="Preview"
 					>
@@ -306,7 +380,7 @@ export default function Writer() {
 					<button
 						type="button"
 						className="writer-tool"
-						onClick={() => download(draftRef.current.text, title)}
+						onClick={() => download(draftRef.current.text, summarize(draftRef.current.text).title)}
 						title="Download this draft as a .md file"
 						aria-label="Download .md"
 					>
@@ -333,7 +407,10 @@ export default function Writer() {
 					type="button"
 					className="writer-publish"
 					data-done={publishLabel === "Published" || undefined}
-					onClick={() => setPublishing(true)}
+					onClick={() => {
+						flushDraft();
+						setPublishing(true);
+					}}
 					disabled={!draft.text.trim()}
 				>
 					<Icon name={publishLabel === "Published" ? "check" : "publish"} />
@@ -383,7 +460,7 @@ export default function Writer() {
 				<Link to="/write">Fold MD for Mac</Link>
 			</p>
 
-			<Preview open={previewOpen} text={draft.text} title={title} you={you} onClose={() => setPreviewOpen(false)} />
+			<Preview open={previewOpen} text={draft.text} you={you} onClose={() => setPreviewOpen(false)} />
 
 			<PublishFlow
 				open={publishing}
@@ -391,6 +468,10 @@ export default function Writer() {
 				you={you}
 				draft={draft}
 				onPublished={(post: PublishedPost, sourceId: string) => replaceDraft({ ...draftRef.current, sourceId, published: post })}
+				onLocked={() => {
+					const current = draftRef.current;
+					if (current.published) replaceDraft({ ...current, published: { ...current.published, fixableUntil: null } });
+				}}
 				onStartNew={() => replaceDraft(emptyDraft())}
 			/>
 
@@ -438,13 +519,11 @@ function answeringLabel(a: Answering) {
 function Preview({
 	open,
 	text,
-	title,
 	you,
 	onClose,
 }: {
 	open: boolean;
 	text: string;
-	title: string | null;
 	you: ReturnType<typeof useYou>;
 	onClose: () => void;
 }) {
@@ -452,9 +531,15 @@ function Preview({
 	const page = useRef<HTMLDivElement>(null);
 	// The post page puts the first "# Title" in the headline (p.$id.$slug.tsx).
 	// Rendered only while open; on close the last render stays, so the sheet slides away with the post on it.
-	const shown = useRef("");
-	const html = useMemo(() => {
-		if (open) shown.current = renderer.render(text).replace(/<h1>[\s\S]*?<\/h1>\n?/, "");
+	const shown = useRef<{ title: string | null; html: string; minutes: number }>({ title: null, html: "", minutes: 1 });
+	const rendered = useMemo(() => {
+		if (open) {
+			shown.current = {
+				title: summarize(text).title,
+				html: renderer.render(text).replace(/<h1>[\s\S]*?<\/h1>\n?/, ""),
+				minutes: Math.max(1, Math.round(countWords(text) / 220)),
+			};
+		}
 		return shown.current;
 	}, [open, text]);
 
@@ -470,7 +555,6 @@ function Preview({
 	}, [open, onClose]);
 
 	const name = you?.user?.author?.name ?? you?.user?.name ?? "You";
-	const minutes = Math.max(1, Math.round(countWords(text) / 230));
 	// On the page itself, above the island too: the writer is its own layer.
 	return createPortal(
 		<div
@@ -493,11 +577,11 @@ function Preview({
 					<p className="byline-author">{name}</p>
 					<p className="byline-date">
 						Today<span aria-hidden="true"> · </span>
-						{minutes} min read
+						{rendered.minutes} min read
 					</p>
 				</div>
-				<h1 className="post-headline">{title ?? "Untitled"}</h1>
-				<article className="fold-content post-body" dangerouslySetInnerHTML={{ __html: html }} />
+				<h1 className="post-headline">{rendered.title ?? "Untitled"}</h1>
+				<article className="fold-content post-body" dangerouslySetInnerHTML={{ __html: rendered.html }} />
 			</main>
 		</div>,
 		document.body,

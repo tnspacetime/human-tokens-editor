@@ -43,8 +43,9 @@ import {
 //   DELETE /api/fold/posts/<id>      unpublish it
 //   GET    /api/fold/pieces/<id>     any piece, to respond to: its title, url, author, and whether it's yours
 //
-// Previews and pictures have a per-minute limit far above what publishing
-// needs (src/server/limits.server.ts); past it, 429 and a sentence to show.
+// Previews, pictures, adding a P.S., and choosing an author name have a
+// per-minute limit far above what publishing needs (src/server/limits.server.ts);
+// past it, 429 and a sentence to show.
 //
 // Connecting itself is Better Auth's: POST /api/auth/device/code and
 // /api/auth/device/token with client_id "fold-md".
@@ -70,6 +71,7 @@ async function handle(request: Request, path = "") {
 			return reply({ user: { name: publisher.name, image: publisher.image }, author: publisher.author });
 		}
 		if (parts[0] === "author" && parts.length === 1 && method === "POST") {
+			await slowDown("WRITING", publisher.id);
 			return reply({ author: await becomeAuthor(publisher, await body(request)) });
 		}
 		if (parts[0] === "preview" && parts.length === 1 && method === "POST") {
@@ -100,6 +102,7 @@ async function handle(request: Request, path = "") {
 			return reply(await piece(publisher, parts[1], origin));
 		}
 		if (parts[0] === "posts" && parts.length === 3 && parts[2] === "ps" && method === "POST") {
+			await slowDown("WRITING", publisher.id);
 			return reply({ postscript: await addPostscript(publisher, parts[1], await body(request)) }, 201);
 		}
 		return reply({ error: "Not found." }, 404);

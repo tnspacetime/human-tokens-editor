@@ -87,38 +87,34 @@ export class FoldSheet {
 		return this.content.offsetHeight;
 	}
 
-	/** How tall the set text above `line` is: how much the sheet has to show. */
-	fill(line: number) {
-		return this.yForLine(line);
-	}
-
 	/** "Scroll under": everything above `line` sits set against the bottom edge. */
-	showUnder(line: number) {
-		for (const b of this.blocks) b.el.classList.remove("current");
-		this.focusIndex = -1;
+	showUnder(line: number, viewHeight: number) {
+		if (this.focusIndex !== -1) {
+			for (const b of this.blocks) b.el.classList.remove("current");
+			this.focusIndex = -1;
+		}
 		const y = this.yForLine(line);
-		this.scroller.scrollTop = Math.max(0, this.content.offsetTop + y - this.scroller.clientHeight);
+		this.scroller.scrollTop = Math.max(0, this.content.offsetTop + y - viewHeight);
 	}
 
 	/** "Paragraph": centre the block the cursor is in, and fade the rest. */
-	showFocus(cursor: number, smooth: boolean) {
+	showFocus(cursor: number, smooth: boolean, viewHeight: number) {
 		const blocks = this.blocks;
 		let index = -1;
 		for (let i = 0; i < blocks.length && blocks[i].start <= cursor; i++) index = i;
 		if (index < 0 && blocks.length) index = 0;
-		blocks.forEach((b, i) => b.el.classList.toggle("current", i === index));
+		const moved = index !== this.focusIndex;
+		if (moved) blocks.forEach((b, i) => b.el.classList.toggle("current", i === index));
 		if (index < 0) return;
 		const b = blocks[index];
 		const top = b.el.offsetTop;
 		const height = b.el.offsetHeight;
-		const view = this.scroller.clientHeight;
 		let target: number;
-		if (height <= view * 0.8) target = top + height / 2 - view / 2;
+		if (height <= viewHeight * 0.8) target = top + height / 2 - viewHeight / 2;
 		else {
 			const t = Math.min(1, Math.max(0, (cursor - b.start) / Math.max(1, b.end - b.start)));
-			target = top + t * height - view / 2;
+			target = top + t * height - viewHeight / 2;
 		}
-		const moved = index !== this.focusIndex;
 		this.focusIndex = index;
 		this.scroller.scrollTo({ top: Math.max(0, target), behavior: smooth && moved ? "smooth" : "auto" });
 	}

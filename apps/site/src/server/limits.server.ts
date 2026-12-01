@@ -9,7 +9,7 @@ import { TOO_FAST } from "../lib/limits";
 //   PREVIEW    Fold MD's publish preview                20 a minute
 //   PICTURES   checking and uploading pictures          120 a minute
 //   REACTIONS  choosing how a post read                 60 a minute
-//   WRITING    comments and author notes                20 a minute
+//   WRITING    comments, author notes, P.S., author name 20 a minute
 export type Limit = "CONNECT" | "PREVIEW" | "PICTURES" | "REACTIONS" | "WRITING";
 
 type RateLimiter = { limit(options: { key: string }): Promise<{ success: boolean }> };
