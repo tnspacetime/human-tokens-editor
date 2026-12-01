@@ -215,6 +215,7 @@ export function PublishFlow({
 		body = (
 			<PublishStep
 				key={open ? "open" : "closed"}
+				open={open}
 				draft={draft}
 				kind={kind}
 				onKind={setKind}
@@ -290,8 +291,12 @@ function AuthorStep({ accountName }: { accountName: string }) {
  * Publish (or Fix): how it starts in the feed, the checks, the promise.
  * Or, chosen at the top, a P.S.: the draft as a short note under one of
  * your posts. A new post can respond to another; a fix can't change that.
+ * It stays in the sheet while the sheet is closed (so the sheet leaves with
+ * it on), and asks the site nothing until it's open: the draft changes on
+ * every keystroke.
  */
 function PublishStep({
+	open,
 	draft,
 	kind,
 	onKind,
@@ -300,6 +305,7 @@ function PublishStep({
 	onPublished,
 	onPostscript,
 }: {
+	open: boolean;
 	draft: Draft;
 	kind: Kind;
 	onKind: (kind: Kind) => void;
@@ -319,10 +325,11 @@ function PublishStep({
 	const [busy, setBusy] = useState(false);
 	const [error, setError] = useState<string | null>(null);
 	const pictures = imageSources(draft.text).length;
-	const respondsTo = usePiece(fixing ? "" : respondsToLink);
-	const under = usePiece(postscriptLink);
+	const respondsTo = usePiece(open && !fixing ? respondsToLink : "");
+	const under = usePiece(open ? postscriptLink : "");
 
 	useEffect(() => {
+		if (!open) return;
 		let current = true;
 		api<Preview>("preview", "POST", { markdown: draft.text })
 			.then((answer) => current && setPreview(answer))
@@ -330,7 +337,7 @@ function PublishStep({
 		return () => {
 			current = false;
 		};
-	}, [draft.text]);
+	}, [open, draft.text]);
 
 	// A post: the checks.
 	const duplicate = !fixing ? preview?.duplicate : null;
