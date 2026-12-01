@@ -118,8 +118,9 @@ export async function loadComments(id: string, after?: string): Promise<CommentP
 	const from = at && commentId ? "AND (c.created_at > ?2 OR (c.created_at = ?2 AND c.id > ?3))" : "";
 	const { results } = await db()
 		.prepare(
-			`SELECT c.id, c.user_id, u.name, c.body, c.author_note, c.created_at
-			 FROM comments c JOIN users u ON u.id = c.user_id WHERE c.post_id = ?1 ${from}
+			`SELECT c.id, c.user_id, COALESCE(a.name, u.name) AS name, c.body, c.author_note, c.created_at
+			 FROM comments c JOIN users u ON u.id = c.user_id LEFT JOIN authors a ON a.user_id = u.id
+			 WHERE c.post_id = ?1 ${from}
 			 ORDER BY c.created_at, c.id LIMIT ${COMMENTS_PAGE + 1}`,
 		)
 		.bind(...(from ? [id, at, commentId] : [id]))
@@ -135,8 +136,9 @@ export async function loadPostYou(id: string, user: User | null): Promise<PostYo
 		db().prepare("SELECT quality FROM reactions WHERE post_id = ? AND user_id = ?").bind(id, user.id).all<{ quality: Quality }>(),
 		db()
 			.prepare(
-				`SELECT c.id, c.user_id, u.name, c.body, c.author_note, c.created_at
-				 FROM comments c JOIN users u ON u.id = c.user_id WHERE c.post_id = ? AND c.user_id = ?`,
+				`SELECT c.id, c.user_id, COALESCE(a.name, u.name) AS name, c.body, c.author_note, c.created_at
+				 FROM comments c JOIN users u ON u.id = c.user_id LEFT JOIN authors a ON a.user_id = u.id
+				 WHERE c.post_id = ? AND c.user_id = ?`,
 			)
 			.bind(id, user.id)
 			.first<CommentRow>(),

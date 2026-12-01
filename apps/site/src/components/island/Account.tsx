@@ -15,6 +15,7 @@ import { Slot } from "./Slot";
 export function Account({ you, open, onToggle }: { you: You | null; open: boolean; onToggle: () => void }) {
 	const [leaving, setLeaving] = useState(false);
 	const user = you?.user ?? null;
+	const name = user ? (user.author?.name ?? user.name) : "";
 
 	async function signOut() {
 		setLeaving(true);
@@ -36,7 +37,7 @@ export function Account({ you, open, onToggle }: { you: You | null; open: boolea
 				data-signed-in={user ? "" : undefined}
 				aria-expanded={open}
 				aria-controls="island-account"
-				aria-label={user ? `You: ${user.name}` : "Sign in"}
+				aria-label={user ? `You: ${name}` : "Sign in"}
 				disabled={!you}
 				onClick={onToggle}
 			>
@@ -44,7 +45,7 @@ export function Account({ you, open, onToggle }: { you: You | null; open: boolea
 					<img src={user.image} alt="" referrerPolicy="no-referrer" />
 				) : user ? (
 					<span className="island-initial" aria-hidden="true">
-						{initial(user.name)}
+						{initial(name)}
 					</span>
 				) : (
 					<svg viewBox="0 0 16 16" aria-hidden="true">
@@ -60,10 +61,10 @@ export function Account({ you, open, onToggle }: { you: You | null; open: boolea
 							{/* An author's name opens their page. */}
 							{user.author ? (
 								<Link to="/@{$handle}" params={{ handle: user.author.handle }} className="island-who" onClick={onToggle}>
-									{user.name}
+									{name}
 								</Link>
 							) : (
-								<span className="island-who">{user.name}</span>
+								<span className="island-who">{name}</span>
 							)}
 							<FoldConnections open={open} />
 							<button type="button" onClick={signOut} disabled={leaving}>

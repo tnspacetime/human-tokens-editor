@@ -150,7 +150,7 @@ async function lookUp(headers: Headers): Promise<User | null> {
 		.prepare("SELECT id, handle, name FROM authors WHERE user_id = ?")
 		.bind(session.user.id)
 		.first<{ id: string; handle: string; name: string }>();
-	return { id: session.user.id, name: session.user.name, image: session.user.image ?? null, author };
+	return { id: session.user.id, name: author?.name ?? session.user.name, image: session.user.image ?? null, author };
 }
 
 /** The signed-in user, or an error for a signed-out visitor. */
