@@ -80,8 +80,13 @@ export const auth = betterAuth({
 		// Signing in with the other provider under the same verified email
 		// finds the same person.
 		accountLinking: { enabled: true, trustedProviders: ["google", "github"] },
+		// Keep OAuth state in an encrypted cookie (10 min) instead of D1:
+		// skips 3 database round trips per sign-in and avoids the 5-min cookie /
+		// 10-min DB mismatch.
+		storeStateStrategy: "cookie",
 		encryptOAuthTokens: true,
 	},
+	onAPIError: { errorURL: "/auth/error" },
 	verification: {
 		modelName: "verifications",
 		fields: { expiresAt: "expires_at", createdAt: "created_at", updatedAt: "updated_at" },

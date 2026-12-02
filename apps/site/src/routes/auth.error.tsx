@@ -10,15 +10,22 @@ export const Route = createFileRoute("/auth/error")({
 	component: SignInError,
 });
 
+const REASONS: Record<string, string> = {
+	state_mismatch: "That sign-in expired or was started in another tab.",
+	state_not_found: "That sign-in link was incomplete.",
+	access_denied: "You cancelled sign-in at the provider.",
+};
+
 function SignInError() {
 	const { error } = Route.useSearch();
+	const message = error ? (REASONS[error] ?? `Reason: ${error.replaceAll("_", " ")}`) : null;
 	return (
 		<main className="page-narrow auth-page">
 			<h1 className="empty-title">Sign-in didn't work</h1>
 			<p className="auth-lede">
 				Nothing changed: you're still signed out. Try again from your account at the top of the page.
 			</p>
-			{error && <p className="auth-code">Reason: {error.replaceAll("_", " ")}</p>}
+			{message && <p className="auth-code">{message}</p>}
 			<p className="auth-back">
 				<Link to="/">Back to reading</Link>
 			</p>
