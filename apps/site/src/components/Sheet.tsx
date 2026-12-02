@@ -1,9 +1,13 @@
-import { type ReactNode, useEffect, useId, useRef } from "react";
+import { type ReactNode, useEffect, useId, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 
 // A sheet over the page, on the native <dialog> (focus stays inside, Esc
-// closes it, the page behind can't be reached). On a computer it rises as a
-// card in the middle of the window; on a phone it comes up from the bottom
-// edge. Clicking the dimmed page around it closes it too.
+// closes it, the page behind can't be reached). Portaled straight to
+// document.body so an ancestor with backdrop-filter or a small fixed height
+// (like the reader island) can't trap or clip the dialog in Safari. On a
+// computer it rises as a card in the middle of the window; on a phone it
+// comes up from the bottom edge. Clicking the dimmed page around it closes
+// it too.
 export function Sheet({
 	open,
 	onClose,
@@ -19,15 +23,22 @@ export function Sheet({
 }) {
 	const dialog = useRef<HTMLDialogElement>(null);
 	const titleId = useId();
+	const [mounted, setMounted] = useState(false);
+
+	useEffect(() => {
+		setMounted(true);
+	}, []);
 
 	useEffect(() => {
 		const element = dialog.current;
 		if (!element) return;
 		if (open && !element.open) element.showModal();
 		else if (!open && element.open) element.close();
-	}, [open]);
+	}, [open, mounted]);
 
-	return (
+	if (!mounted) return null;
+
+	return createPortal(
 		<dialog
 			ref={dialog}
 			className="sheet"
@@ -51,6 +62,7 @@ export function Sheet({
 				<div className="sheet-body">{children}</div>
 				{footer && <div className="sheet-foot">{footer}</div>}
 			</div>
-		</dialog>
+		</dialog>,
+		document.body,
 	);
 }
