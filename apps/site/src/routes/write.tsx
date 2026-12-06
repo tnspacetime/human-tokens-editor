@@ -34,7 +34,9 @@ function WritePage() {
 	return (
 		<main className="write-page">
 			<section className="write-hero">
-				<img className="write-icon" src="/fold-md.png" width={128} height={128} alt="" />
+				<span className="write-icon">
+					<img src="/fold-md.png" width={128} height={128} alt="" />
+				</span>
 				<p className="write-eyebrow">Fold MD</p>
 				<h1>Write it yourself.</h1>
 				<p className="write-intro">
