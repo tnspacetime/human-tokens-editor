@@ -5,7 +5,7 @@ No AI wrote or rewrote any of it.
 
 Posts are written and published from **Fold MD**, a quiet markdown editor built on the Fold pattern: your words set as you write them, in a sheet that folds down over the page. It's a Mac app, and it's [in the browser](https://human-tokens.dev/write/web) too, for posts.
 
-[![Fold MD in use: writing maths in plain text, the sheet showing it set, and the published page folding out beside it](apps/site/public/video/fold-md-poster.webp)](https://human-tokens.dev/fold-md)
+[![Fold MD in use: writing maths in plain text, the sheet showing it set, and the published page folding out beside it](apps/site/public/video/fold-md-poster.webp)](https://human-tokens.dev/write)
 
 *▶ Fold MD in use, 46 seconds: [watch it on human-tokens.dev/write](https://human-tokens.dev/write).*
 
@@ -73,8 +73,8 @@ bun run dev        # http://localhost:3100
 `bun run dev` never touches the live site: its database and stored pictures are local copies (in `apps/site/.wrangler`).
 `db:reset` also signs everyone out.
 
-Every page tells search engines and link previews (iMessage, Slack, X…) its title, a line about it and its one address (`src/lib/share.ts`), with one share picture for the whole site.
-The icons and that picture (`public/og.png`) are made from `brand/icon.html` and `brand/card.html` by `sh brand/make.sh` (it uses Google Chrome on your Mac); `public/favicon.svg` is written by hand.
+Every page tells search engines and link previews (iMessage, Slack, X…) its title, a line about it and its one address (`src/lib/share.ts`); each post renders its own share card with its title and author (`/og/p/<id>/<slug>.png`, `src/server/og.server.ts`), and the rest of the site uses `public/og.png`.
+The icons and default share picture (`public/og.png`) are made from `brand/icon.html` and `brand/card.html` by `sh brand/make.sh` (it uses Google Chrome on your Mac); `public/favicon.svg` is written by hand.
 
 Feed readers get the newest posts, whole (with their P.S.es), at `/rss.xml`, and one author's at `/@<handle>/rss.xml`; every page links the site's feed, and an author's page links theirs.
 Search engines get every post, author and archive year at `/sitemap.xml`, which `robots.txt` names (`src/server/discovery.server.ts`).
@@ -84,7 +84,7 @@ Search engines get every post, author and archive year at `/sitemap.xml`, which 
 - **Security headers** (`src/start.ts`): every response says `nosniff`, `Referrer-Policy: strict-origin-when-cross-origin` and `X-Frame-Options: DENY`, and every page has a Content-Security-Policy.
   In a production build a page runs only its own scripts, each stamped with a fresh nonce; `bun run dev` relaxes that for Vite's reloading.
   Pictures may come from any `https` address (avatars, older posts), and inline styles are allowed because maths (KaTeX) uses them.
-- **Rate limits** (`src/server/limits.server.ts`, `ratelimits` in `wrangler.jsonc`): asking for a code to connect Fold MD (10 a minute per address), Fold MD's preview (20 a minute per person), checking and uploading pictures (120), choosing how a post read (60), and comments and author notes (20).
+- **Rate limits** (`src/server/limits.server.ts`, `ratelimits` in `wrangler.jsonc`): asking for a code to connect Fold MD (10 a minute per address), Fold MD's preview (20 a minute per person), checking and uploading pictures (120), choosing how a post read (60), and comments, author notes, P.S.es and choosing an author name (20).
   A person never gets near them; past one, the site answers "That's a lot in one minute. Wait a moment, then try again."
 - **Hourly cleanup** (`src/server/cleanup.server.ts`, run from `src/server.ts` by the cron in `wrangler.jsonc`): removes sign-ins and Fold MD connect codes that have expired, and pictures uploaded but never published after a day.
   To run it locally while `bun run dev` is up: `curl "http://localhost:3100/cdn-cgi/handler/scheduled?cron=0+*+*+*+*"`.
@@ -119,8 +119,8 @@ To link yourself to a sample author locally instead, use the Dev sign-in "as an 
 
 ## Publishing from Fold MD
 
-Posts are published from Fold MD, never written on the site.
-Open the publishing surface (⌥⌘P); its strip of the toolbar has a **Publish** pill.
+Posts are published from Fold MD on your Mac, or from the browser writer at [`/write/web`](https://human-tokens.dev/write/web) (posts, replies, follow-ups and P.S.es, without pictures or series).
+In the Mac app, open the publishing surface (⌥⌘P); its strip of the toolbar has a **Publish** pill.
 
 1. **Connect, the first time.** Fold MD shows a short code (like `KQ4M-7TXD`) and an *Open human-tokens.dev* button.
    The site's `/connect` page asks you to sign in with Google or GitHub if you aren't, shows the code, and asks *Let Fold MD publish as you?*
@@ -158,7 +158,7 @@ The parts are joined in the sidebar's order, each part a chapter (its `# Title` 
 It then follows the same rules as any post: the fix window, P.S. and follow-ups.
 
 How it works: Better Auth's [device authorization](https://www.better-auth.com/docs/plugins/device-authorization) (`client_id` `fold-md`) and `bearer` plugins, with the device codes in `migrations/0005_publishing.sql`.
-Fold MD then calls `/api/fold/*` (`apps/site/src/routes/api.fold.$.ts`) with `Authorization: Bearer <token>`; that API ignores cookies, so no web page can publish in your name.
+Fold MD then calls `/api/fold/*` (`apps/site/src/routes/api.fold.$.ts`) with `Authorization: Bearer <token>`; the browser writer at `/write/web` uses the same API with your sign-in cookie, which only counts on same-origin requests from the site's own pages so no other website can publish in your name.
 During the fix window a file sends the same id with every publish, so publishing it again (a fix) changes its post instead of making a second one.
 
 ## Deploy
