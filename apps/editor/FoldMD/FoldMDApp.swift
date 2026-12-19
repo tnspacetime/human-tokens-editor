@@ -21,6 +21,7 @@ struct FoldMDApp: App {
         .defaultSize(width: 760, height: 680)
         .commands {
             CheckForUpdatesCommand()
+            FindCommands()
             CommandGroup(after: .textEditing) {
                 Divider()
                 // A note to yourself on the selected words (or the paragraph
@@ -43,5 +44,57 @@ struct FoldMDApp: App {
             ActivityWindow()
         }
         .defaultSize(width: 620, height: 440)
+    }
+}
+
+/// Edit ▸ Find: wires standard macOS Find & Replace shortcuts to NSTextView's
+/// native find bar (usesFindBar = true in SourceEditor.swift). When focus is
+/// elsewhere in an editor window (the sheet, sidebar, or page), routes straight
+/// to the document's text view so ⌘F never beeps.
+private struct FindCommands: Commands {
+    var body: some Commands {
+        CommandGroup(after: .textEditing) {
+            Divider()
+            Menu("Find") {
+                Button("Find…") { send(.showFindInterface) }
+                    .keyboardShortcut("f", modifiers: .command)
+                Button("Find and Replace…") { send(.showReplaceInterface) }
+                    .keyboardShortcut("f", modifiers: [.command, .option])
+                Button("Find Next") { send(.nextMatch) }
+                    .keyboardShortcut("g", modifiers: .command)
+                Button("Find Previous") { send(.previousMatch) }
+                    .keyboardShortcut("g", modifiers: [.command, .shift])
+                Divider()
+                Button("Use Selection for Find") { send(.setSearchString) }
+                    .keyboardShortcut("e", modifiers: .command)
+                Button("Jump to Selection") { jumpToSelection() }
+                    .keyboardShortcut("j", modifiers: .command)
+            }
+        }
+    }
+
+    @MainActor
+    private func send(_ action: NSTextFinder.Action) {
+        let item = NSMenuItem()
+        item.tag = action.rawValue
+        if NSApp.sendAction(#selector(NSTextView.performFindPanelAction(_:)), to: nil, from: item) { return }
+        guard let textView = keyEditorTextView() else { return }
+        textView.window?.makeFirstResponder(textView)
+        textView.performFindPanelAction(item)
+    }
+
+    @MainActor
+    private func jumpToSelection() {
+        if NSApp.sendAction(#selector(NSResponder.centerSelectionInVisibleArea(_:)), to: nil, from: nil) { return }
+        keyEditorTextView()?.centerSelectionInVisibleArea(nil)
+    }
+
+    @MainActor
+    private func keyEditorTextView() -> FoldTextView? {
+        func find(in view: NSView) -> FoldTextView? {
+            if let textView = view as? FoldTextView { return textView }
+            return view.subviews.lazy.compactMap(find(in:)).first
+        }
+        return NSApp.keyWindow?.contentView.flatMap(find(in:))
     }
 }

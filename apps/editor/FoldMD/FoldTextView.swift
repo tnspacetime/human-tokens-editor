@@ -169,15 +169,49 @@ final class FoldTextView: NSTextView {
         super.keyDown(with: event)
     }
 
-    /// ⌘= as well as ⌘+ for Bigger Text: on most keyboards + is shift-=, and
-    /// people press it without the shift.
+    /// ⌘= as well as ⌘+ for Bigger Text (on most keyboards + is shift-=, and
+    /// people press it without the shift), plus direct Find shortcuts so ⌘F
+    /// always reaches the native find bar immediately.
     override func performKeyEquivalent(with event: NSEvent) -> Bool {
         let flags = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
-        if flags == .command, event.charactersIgnoringModifiers == "=" {
+        let key = event.charactersIgnoringModifiers?.lowercased()
+        if flags == .command, key == "=" {
             TextSize.grow()
             return true
         }
+        if window?.isKeyWindow == true, window?.attachedSheet == nil, !isHiddenOrHasHiddenAncestor {
+            if flags == .command, key == "f" {
+                performFindAction(.showFindInterface)
+                return true
+            }
+            if flags == [.command, .option], key == "f" {
+                performFindAction(.showReplaceInterface)
+                return true
+            }
+            if flags == .command, key == "g" {
+                performFindAction(.nextMatch)
+                return true
+            }
+            if flags == [.command, .shift], key == "g" {
+                performFindAction(.previousMatch)
+                return true
+            }
+            if flags == .command, key == "e" {
+                performFindAction(.setSearchString)
+                return true
+            }
+            if flags == .command, key == "j" {
+                centerSelectionInVisibleArea(nil)
+                return true
+            }
+        }
         return super.performKeyEquivalent(with: event)
+    }
+
+    func performFindAction(_ action: NSTextFinder.Action) {
+        let item = NSMenuItem()
+        item.tag = action.rawValue
+        performFindPanelAction(item)
     }
 
     override func resignFirstResponder() -> Bool {
