@@ -7,7 +7,7 @@ import { type Answering, asAnswering } from "../../lib/answering";
 import { useYou } from "../../lib/you";
 import { Sheet } from "../Sheet";
 import { type Draft, download, emptyDraft, fixable, loadDraft, type PublishedPost, saveDraft } from "./draft";
-import { createEditor, topLine } from "./editor";
+import { closeSearchPanel, createEditor, openSearchPanel, searchPanelOpen, topLine } from "./editor";
 import { PublishFlow } from "./PublishFlow";
 import { FoldSheet, renderer } from "./sheet";
 
@@ -258,6 +258,27 @@ export default function Writer() {
 		else setAsking(next);
 	}, [arriving]);
 
+	// ⌘F / Ctrl+F (and ⌥⌘F for Replace) always open the editor's Find bar,
+	// even if focus is on the toolbar or the Fold sheet.
+	useEffect(() => {
+		if (previewOpen || publishing || asking !== null) return;
+		const onKey = (event: KeyboardEvent) => {
+			if (!(event.metaKey || event.ctrlKey) || event.shiftKey) return;
+			if (event.key.toLowerCase() !== "f" && event.code !== "KeyF") return;
+			const view = live.current.view;
+			if (!view) return;
+			event.preventDefault();
+			openSearchPanel(view);
+			if (event.altKey) {
+				const replace = view.dom.querySelector<HTMLInputElement>(".cm-search input[name='replace']");
+				replace?.focus();
+				replace?.select();
+			}
+		};
+		window.addEventListener("keydown", onKey);
+		return () => window.removeEventListener("keydown", onKey);
+	}, [previewOpen, publishing, asking]);
+
 	// Pull the sheet's edge down or up; double-click it to let it open with the scrolling again.
 	function pull(event: React.PointerEvent<HTMLDivElement>) {
 		event.preventDefault();
@@ -378,6 +399,20 @@ export default function Writer() {
 					</button>
 				</div>
 				<div className="writer-capsule">
+					<button
+						type="button"
+						className="writer-tool"
+						onClick={() => {
+							const view = live.current.view;
+							if (!view) return;
+							if (searchPanelOpen(view.state)) closeSearchPanel(view);
+							else openSearchPanel(view);
+						}}
+						title="Find and replace (⌘F)"
+						aria-label="Find and replace"
+					>
+						<Icon name="find" />
+					</button>
 					<button
 						type="button"
 						className="writer-tool"
@@ -590,7 +625,7 @@ function Preview({
 }
 
 /** The toolbar's symbols, drawn after Fold MD's (SF Symbols there). */
-function Icon({ name }: { name: "under" | "focus" | "sheet" | "page" | "download" | "publish" | "check" | "close" }) {
+function Icon({ name }: { name: "under" | "focus" | "sheet" | "page" | "find" | "download" | "publish" | "check" | "close" }) {
 	const paths: Record<typeof name, React.ReactNode> = {
 		under: <path d="M8 14V5.5M4.5 9 8 5.5 11.5 9M3 2.5h10" />,
 		focus: (
@@ -610,6 +645,12 @@ function Icon({ name }: { name: "under" | "focus" | "sheet" | "page" | "download
 			<>
 				<rect x="2" y="3" width="12" height="10" rx="2" />
 				<path d="M8 3v10" />
+			</>
+		),
+		find: (
+			<>
+				<circle cx="7" cy="7" r="4.25" />
+				<path d="m10.3 10.3 3.2 3.2" />
 			</>
 		),
 		download: <path d="M8 2.5v8M4.5 7.5 8 11l3.5-3.5M3 13.5h10" />,

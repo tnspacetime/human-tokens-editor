@@ -443,6 +443,125 @@ html:has(main.writer-page) .site-footer {
 	color: var(--w-secondary);
 }
 
+/* Find & Replace (@codemirror/search): sits cleanly at the bottom of the
+   editor (keeping scrollDOM.top fixed for the Fold sheet's scroll-under math)
+   and covers the status line while open. */
+.writer-editor .cm-searchMatch {
+	background: light-dark(rgba(255, 214, 10, 0.36), rgba(255, 214, 10, 0.28));
+	border-radius: 3px;
+}
+
+.writer-editor .cm-searchMatch.cm-searchMatch-selected {
+	background: light-dark(rgba(255, 106, 0, 0.32), rgba(255, 138, 51, 0.44));
+	box-shadow: inset 0 0 0 1px light-dark(rgba(217, 79, 0, 0.35), rgba(255, 159, 64, 0.55));
+}
+
+.writer-editor .cm-panels.cm-panels-bottom {
+	position: relative;
+	z-index: 4;
+	background: var(--w-sheet);
+	border-top: 1px solid var(--w-edge);
+	color: var(--w-ink);
+	font: 13px/1.3 var(--w-font);
+}
+
+.writer-editor .cm-panel.cm-search {
+	position: relative;
+	box-sizing: border-box;
+	max-width: var(--w-column);
+	margin: 0 auto;
+	padding: 10px 42px 12px 28px;
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 6px;
+}
+
+.writer-editor .cm-panel.cm-search br {
+	flex-basis: 100%;
+	height: 0;
+}
+
+.writer-editor .cm-panel.cm-search .cm-textfield {
+	margin: 0;
+	height: 30px;
+	min-width: 140px;
+	flex: 1 1 160px;
+	max-width: 240px;
+	padding: 0 10px;
+	border: 1px solid var(--w-edge);
+	border-radius: 8px;
+	background: var(--w-bg);
+	color: var(--w-ink);
+	font: 13px/1 var(--w-font);
+}
+
+.writer-editor .cm-panel.cm-search .cm-textfield:focus {
+	outline: none;
+	border-color: var(--accent);
+}
+
+.writer-editor .cm-panel.cm-search .cm-button {
+	margin: 0;
+	height: 30px;
+	padding: 0 10px;
+	border: 1px solid var(--w-edge);
+	border-radius: 8px;
+	background: var(--w-bg);
+	background-image: none;
+	color: var(--w-ink);
+	font: 500 12px/1 var(--w-font);
+	text-transform: capitalize;
+	cursor: pointer;
+	transition: background 0.15s ease;
+}
+
+.writer-editor .cm-panel.cm-search .cm-button:hover {
+	background: var(--fill);
+}
+
+.writer-editor .cm-panel.cm-search label {
+	margin: 0 2px;
+	display: inline-flex;
+	align-items: center;
+	gap: 4px;
+	color: var(--w-secondary);
+	font: 12px/1 var(--w-font);
+	cursor: pointer;
+	user-select: none;
+}
+
+.writer-editor .cm-panel.cm-search input[type="checkbox"] {
+	margin: 0;
+	accent-color: var(--accent);
+}
+
+.writer-editor .cm-panel.cm-search button[name="close"] {
+	position: absolute;
+	top: 8px;
+	right: 10px;
+	width: 28px;
+	height: 28px;
+	margin: 0;
+	padding: 0;
+	border: 0;
+	border-radius: 999px;
+	background: none;
+	color: var(--w-secondary);
+	font: 400 18px/1 var(--w-font);
+	cursor: pointer;
+	display: grid;
+	place-items: center;
+	transition:
+		background 0.15s ease,
+		color 0.15s ease;
+}
+
+.writer-editor .cm-panel.cm-search button[name="close"]:hover {
+	background: var(--fill);
+	color: var(--w-ink);
+}
+
 /* ------------------------------------------------ the foot */
 
 /* Where the draft is kept, always in sight. */

@@ -1,6 +1,7 @@
 import { history, defaultKeymap, historyKeymap, indentWithTab } from "@codemirror/commands";
 import { markdown, markdownLanguage } from "@codemirror/lang-markdown";
 import { HighlightStyle, syntaxHighlighting, syntaxTree } from "@codemirror/language";
+import { closeSearchPanel, openSearchPanel, search, searchKeymap, searchPanelOpen } from "@codemirror/search";
 import { EditorState, RangeSetBuilder } from "@codemirror/state";
 import {
 	Decoration,
@@ -180,7 +181,8 @@ export function createEditor(parent: HTMLElement, text: string, covered: () => n
 				markdown({ base: markdownLanguage }),
 				syntaxHighlighting(markdownStyle),
 				maths,
-				keymap.of([...defaultKeymap, ...historyKeymap, indentWithTab]),
+				search(),
+				keymap.of([...searchKeymap, ...defaultKeymap, ...historyKeymap, indentWithTab]),
 				EditorView.scrollMargins.of(() => ({ top: covered() + 12 })),
 				placeholder("# A title\n\nThen write. What you write stays in this browser until you publish it."),
 				EditorView.contentAttributes.of({
@@ -203,6 +205,8 @@ export function createEditor(parent: HTMLElement, text: string, covered: () => n
 		}),
 	});
 }
+
+export { closeSearchPanel, openSearchPanel, searchPanelOpen };
 
 /**
  * The source line (0-based, fractional) at the sheet's bottom edge, `edge`
